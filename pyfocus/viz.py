@@ -103,7 +103,7 @@ def heatmap(wcor):
     mpl.rcParams["figure.figsize"] = [6.4, 6.4]
     fig = plt.figure()
     fig.subplots_adjust(bottom=0.20, left=0.28)
-    mask = np.zeros_like(wcor, dtype=np.bool)
+    mask = np.zeros_like(wcor, dtype=bool)
     mask[np.triu_indices_from(mask)] = True
     ax = sns.heatmap(wcor, mask=mask, cmap="RdBu_r", square=True,
                      linewidths=0, cbar=False, xticklabels=False, yticklabels=False, ax=None,

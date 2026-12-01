@@ -320,7 +320,7 @@ def align_data(gwas, ref_geno, wcollection, min_r2pred=0.7, max_impute=0.5, ridg
         ref_snps.loc[miss_idx, pf.GWAS.ZCOL] = impu_z / np.sqrt(r2_pred)
 
         # Remove genes that have too many GWAS imputation or have SNPs whose GWAS SS could not be imputed
-        all_r2pred = np.array([1] * len(ref_snps), np.float)
+        all_r2pred = np.array([1] * len(ref_snps), float)
         all_r2pred[miss_idx] = r2_pred
         # track the index for removal genes
         rem_idx = []

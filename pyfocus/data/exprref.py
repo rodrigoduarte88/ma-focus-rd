@@ -1,3 +1,5 @@
+import warnings
+
 import pandas as pd
 import pyfocus as pf
 import numpy as np
@@ -92,8 +94,8 @@ class ExprRef(object):
 
     @classmethod
     def from_plink(cls, path):
-        with np.warnings.catch_warnings():
-            np.warnings.filterwarnings('ignore', 'FutureWarning')
+        with warnings.catch_warnings():
+            warnings.filterwarnings('ignore', 'FutureWarning')
             bim, fam, bed = read_plink(path, verbose=False)
             bim.chrom = bim.chrom.astype(str)
 
