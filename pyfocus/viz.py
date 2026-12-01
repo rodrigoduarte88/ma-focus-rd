@@ -1,3 +1,8 @@
+import glob
+import logging
+import os
+import sys
+
 import matplotlib
 
 matplotlib.use("Agg")  # forces matplotlib to not launch X11 window
@@ -7,9 +12,11 @@ import numpy as np
 import pyfocus as pf
 
 from scipy import stats
+from matplotlib import font_manager
 from matplotlib.collections import PatchCollection
 from matplotlib.lines import Line2D
-from matplotlib.patches import Polygon
+from matplotlib.patches import FancyBboxPatch, Polygon
+from matplotlib.textpath import TextToPath
 
 __all__ = ["focus_plot"]
 
@@ -24,18 +31,110 @@ PIP_LABELS = ["[0.0, 0.2)", "[0.2, 0.4)", "[0.4, 0.6)", "[0.6, 0.8)", "[0.8, 1.0
 PIP_COLORS = ["#e4f1fe", "#bdd7e7", "#6baed6", "#3182bd", "#08519c"]
 PIP_DIAMETERS = [2, 4, 8, 10, 12]
 
+# Font: Arial if installed, else Liberation Sans (same letter widths as Arial), else matplotlib's own DejaVu Sans
+FONT_PREFERENCE = ["Arial", "Liberation Sans", "DejaVu Sans"]
+
+# Tissue tiles: tissues matching --plot-highlight in orange, all others grey; every tile carries the tissue's number
+TILE_HIGHLIGHT = "#f47230"
+TILE_OTHER = "#e3e3e3"
+# The PIP-by-tissue panel shows every tissue in the database up to this many; above it, only the region's tissues
+MAX_TISSUE_ROWS = 12
+
+_font = None
+
 
 def _fs(size):
     """Font size in points, scaled by TEXT_SCALE."""
     return size * TEXT_SCALE
 
 
+def _set_font():
+    """
+    Use Arial (or the closest font available) for all plot text, including the axis-label maths. Runs once.
+
+    :return: str name of the font family in use
+    """
+    global _font
+    if _font is not None:
+        return _font
+
+    # fonts installed into the conda env (e.g. mamba install -c conda-forge mscorefonts) are not always on
+    # matplotlib's search path, so register any Arial files found there
+    for folder in {os.path.join(sys.prefix, "fonts"), os.path.join(sys.prefix, "share", "fonts")}:
+        for path in glob.glob(os.path.join(folder, "**", "*.[tT][tT][fF]"), recursive=True):
+            if os.path.basename(path).lower().startswith("arial"):
+                try:
+                    font_manager.fontManager.addfont(path)
+                except Exception:
+                    pass
+
+    available = {f.name for f in font_manager.fontManager.ttflist}
+    _font = next((f for f in FONT_PREFERENCE if f in available), "DejaVu Sans")
+    if _font != "Arial":
+        logging.getLogger(pf.LOG).warning(f"Arial not found; FOCUS plots use {_font}. "
+                                          "To use Arial: mamba install -c conda-forge mscorefonts")
+
+    mpl.rcParams["font.family"] = "sans-serif"
+    mpl.rcParams["font.sans-serif"] = [_font, "DejaVu Sans"]
+    if _font == "DejaVu Sans":
+        mpl.rcParams["mathtext.fontset"] = "dejavusans"
+    else:
+        mpl.rcParams["mathtext.fontset"] = "custom"
+        mpl.rcParams["mathtext.rm"] = _font
+        mpl.rcParams["mathtext.it"] = f"{_font}:italic"
+        mpl.rcParams["mathtext.bf"] = f"{_font}:bold"
+    return _font
+
+
+def _pip_style(pip):
+    """Scatter size (points^2) and fill colour for one PIP (NaN goes to the top bin, as in the original code)."""
+    b = int(np.searchsorted(PIP_EDGES, pip, side="right"))
+    return (PIP_DIAMETERS[b] * DOT_SCALE) ** 2, PIP_COLORS[b]
+
+
+def _pip_handles():
+    """Legend entries for the PIP bins (marker sizes are diameters, matching the scatter areas)."""
+    return [Line2D([0], [0], marker="o", linestyle="none", label=label, markerfacecolor=color,
+                   markeredgecolor="black", markeredgewidth=0.6, markersize=diameter * DOT_SCALE)
+            for label, color, diameter in zip(PIP_LABELS, PIP_COLORS, PIP_DIAMETERS)]
+
+
+def _ink(hex_color):
+    """Black or white text, whichever reads better on the tile colour."""
+    r, g, b = [int(hex_color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+    return "#1a1a1a" if 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.45 else "white"
+
+
+def _text_width(text, size, weight="normal"):
+    """Width in inches of one line of text in the plot font."""
+    prop = font_manager.FontProperties(size=size, weight=weight)
+    return TextToPath().get_text_width_height_descent(str(text), prop, ismath=False)[0] / 72
+
+
+def _tissue_label(tissue):
+    """'skin_sun_exposed_lower_leg' -> 'Skin sun exposed lower leg'."""
+    text = str(tissue).replace("_", " ")
+    return text[:1].upper() + text[1:]
+
+
+def _tile(ax, xc, yc, w, h, number, color, aspect):
+    """
+    Numbered, rounded tile centred on (xc, yc) in data units.
+
+    :param aspect: (data units per inch along y) / (data units per inch along x), so the corners stay round
+    """
+    ax.add_patch(FancyBboxPatch((xc - w / 2, yc - h / 2), w, h, boxstyle=f"round,pad=0,rounding_size={0.18 * w}",
+                                fc=color, ec="none", mutation_aspect=aspect, clip_on=False))
+    ax.text(xc, yc, str(number), ha="center", va="center", fontsize=_fs(7.5), fontweight="bold",
+            color=_ink(color), clip_on=False)
+
+
 def make_scatter(ax, twas_df, idx=0):
     """
-    Plot TWAS -log10(p) for each gene, with dot size and colour by PIP and the PIP legend to the right.
+    Plot TWAS -log10(p) for each model, with dot size and colour by PIP (the PIP legend is drawn by focus_plot).
 
     :param ax: matplotlib Axes to draw on
-    :param twas_df: pandas.DataFrame containing at least p-values, PIPs and gene-names, in plotting order
+    :param twas_df: pandas.DataFrame containing at least p-values and PIPs, in plotting order
     :param idx: int indicator for the number of population (first plot is 0)
 
     :return: None
@@ -44,24 +143,14 @@ def make_scatter(ax, twas_df, idx=0):
     x_values = np.arange(n_rows)
     y_values = twas_df[f"twas_p_pop{idx + 1}"].values.astype(float)
 
-    # PIP bin for each gene (NaN goes to the top bin, as in the original code)
-    pips = twas_df[f"pips_pop{idx + 1}"].values.astype(float)
-    bins = np.searchsorted(PIP_EDGES, pips, side="right")
-    diameters = np.array(PIP_DIAMETERS, dtype=float)[bins] * DOT_SCALE
-    colors = np.array(PIP_COLORS)[bins]
-
+    styles = [_pip_style(p) for p in twas_df[f"pips_pop{idx + 1}"].values.astype(float)]
     # scatter sizes are areas (points^2); legend marker sizes are diameters, so both use the same diameters
-    ax.scatter(x=x_values, y=y_values, s=diameters ** 2, c=colors, edgecolors="black", linewidths=0.6, zorder=3)
+    ax.scatter(x=x_values, y=y_values, s=[s for s, _ in styles], c=[c for _, c in styles],
+               edgecolors="black", linewidths=0.6, zorder=3)
 
-    legend_elements = [Line2D([0], [0], marker="o", linestyle="none", label=label,
-                              markerfacecolor=color, markeredgecolor="black", markeredgewidth=0.6,
-                              markersize=diameter * DOT_SCALE)
-                       for label, color, diameter in zip(PIP_LABELS, PIP_COLORS, PIP_DIAMETERS)]
-    ax.legend(handles=legend_elements, title="PIP", loc="center left", bbox_to_anchor=(1.02, 0.5),
-              frameon=False, borderaxespad=0, labelspacing=0.9, fontsize=_fs(10), title_fontsize=_fs(10))
-
+    # gene names go under the tissue strip, not here
     ax.set_xticks(x_values)
-    ax.set_xticklabels([str(g) for g in twas_df["mol_name"].values], rotation="vertical", fontsize=_fs(10))
+    ax.set_xticklabels([])
     ax.set_xlim(-0.5, n_rows - 0.5)
     ymax = np.nanmax(y_values) if np.any(np.isfinite(y_values)) else 1.0
     ax.set_ylim(0, ymax * 1.12 + 0.1)
@@ -71,6 +160,109 @@ def make_scatter(ax, twas_df, idx=0):
     # drop right/top axis bars
     ax.spines["right"].set_visible(False)
     ax.spines["top"].set_visible(False)
+
+    return
+
+
+def tissue_strip(ax, twas_df, number, color, width_in, height_in):
+    """
+    One numbered tile per model, under its dot, showing the model's tissue; gene names below the tiles.
+
+    :param ax: matplotlib Axes spanning the same x-range as the scatter
+    :param twas_df: pandas.DataFrame of models in plotting order
+    :param number: dict tissue -> tissue number
+    :param color: dict tissue -> tile colour
+    :param width_in: float width of the axes in inches
+    :param height_in: float height of the axes in inches
+
+    :return: None
+    """
+    n_rows = len(twas_df.index)
+    ax.set_xlim(-0.5, n_rows - 0.5)
+    ax.set_ylim(0, 1)
+    x_per_in, y_per_in = n_rows / width_in, 1 / height_in
+    w, h = min(0.85, 0.19 * x_per_in), 0.22 * y_per_in  # tile about 0.19 x 0.22 inches
+    for x, tissue in enumerate(twas_df["tissue"].astype(str).values):
+        _tile(ax, x, 0.5, w, h, number[tissue], color[tissue], y_per_in / x_per_in)
+
+    ax.set_xticks(np.arange(n_rows))
+    ax.set_xticklabels([str(g) for g in twas_df["mol_name"].values], rotation="vertical", fontsize=_fs(10))
+    ax.set_yticks([])
+    ax.tick_params(length=0)
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.patch.set_alpha(0)
+
+    return
+
+
+def tissue_grid(ax, ax_key, ax_names, twas_df, idx, rows, number, color, key_w, height_in):
+    """
+    PIP of every model, one row per tissue and one column per gene, plus the gene PIP (any tissue) underneath.
+
+    :param ax: matplotlib Axes for the grid
+    :param ax_key: matplotlib Axes to the left of the grid for the tissue names and tiles (x-axis in inches)
+    :param ax_names: matplotlib Axes under the grid for the gene names
+    :param twas_df: pandas.DataFrame of models in plotting order
+    :param idx: int indicator for the number of population (first plot is 0)
+    :param rows: list of tissues to show, top to bottom
+    :param number: dict tissue -> tissue number
+    :param color: dict tissue -> tile colour
+    :param key_w: float width of ax_key in inches
+    :param height_in: float height of the grid in inches
+
+    :return: None
+    """
+    pop = f"pop{idx + 1}"
+    first = twas_df.drop_duplicates("ens_gene_id")
+    column = {g: k for k, g in enumerate(first["ens_gene_id"].astype(str).values)}
+    n_genes = len(column)
+    row_y = {t: len(rows) - 1 - k for k, t in enumerate(rows)}
+    has_gene_pip = f"gene_pip_{pop}" in twas_df.columns
+    y_gene = -1.5
+    ylim = (y_gene - 0.6 if has_gene_pip else -0.6, len(rows) - 0.4)
+
+    for y in list(row_y.values()) + ([y_gene] if has_gene_pip else []):
+        ax.axhline(y, color="#ececec", lw=0.8, zorder=0)
+    for tissue, gene, pip in zip(twas_df["tissue"].astype(str).values, twas_df["ens_gene_id"].astype(str).values,
+                                 twas_df[f"pips_{pop}"].values.astype(float)):
+        if tissue in row_y:
+            s, c = _pip_style(pip)
+            ax.scatter(column[gene], row_y[tissue], s=s, c=c, edgecolors="black", linewidths=0.6, zorder=3)
+    if has_gene_pip:
+        ax.axhline(-0.75, color="#9a9a9a", lw=0.8, zorder=0)
+        for gene, pip in zip(first["ens_gene_id"].astype(str).values, first[f"gene_pip_{pop}"].values.astype(float)):
+            s, c = _pip_style(pip)
+            ax.scatter(column[gene], y_gene, s=s, c=c, edgecolors="black", linewidths=0.6, zorder=3)
+
+    ax.set_xlim(-0.6, n_genes - 0.4)
+    ax.set_ylim(*ylim)
+    ax.set_xticks([])
+    ax.set_yticks([])
+    for spine in ax.spines.values():
+        spine.set_visible(False)
+    ax.set_title("PIP by tissue", fontsize=_fs(12), pad=8)
+
+    # tissue names with their numbered tiles (the key for the strip under the scatter)
+    ax_key.set_xlim(0, key_w)
+    ax_key.set_ylim(*ylim)
+    y_per_in = (ylim[1] - ylim[0]) / height_in
+    for tissue, y in row_y.items():
+        _tile(ax_key, key_w - 0.25, y, 0.19, 0.22 * y_per_in, number[tissue], color[tissue], y_per_in)
+        ax_key.text(key_w - 0.45, y, _tissue_label(tissue), ha="right", va="center", fontsize=_fs(10))
+    if has_gene_pip:
+        ax_key.text(key_w - 0.45, y_gene, "Gene (any tissue)", ha="right", va="center", fontsize=_fs(10),
+                    fontweight="bold")
+    ax_key.axis("off")
+
+    ax_names.set_xlim(-0.6, n_genes - 0.4)
+    ax_names.set_xticks(np.arange(n_genes))
+    ax_names.set_xticklabels([str(g) for g in first["mol_name"].values], rotation="vertical", fontsize=_fs(10))
+    ax_names.set_yticks([])
+    ax_names.tick_params(length=0)
+    for spine in ax_names.spines.values():
+        spine.set_visible(False)
+    ax_names.patch.set_alpha(0)
 
     return
 
@@ -98,7 +290,7 @@ def heatmap(ax, cax, wcor):
     norm = mpl.colors.Normalize(vmin=-1, vmax=1)
     collection = PatchCollection(cells, cmap="RdBu_r", norm=norm, edgecolor="none", linewidth=0)
     collection.set_array(np.array(values))
-    # very large regions: store the triangle as an image inside the PDF to keep the file small
+    # very large regions: draw the triangle as an image to keep the plot quick to render
     collection.set_rasterized(n_genes > 150)
     ax.add_collection(collection)
     ax.set_xlim(-0.5, n_genes - 0.5)
@@ -115,33 +307,56 @@ def heatmap(ax, cax, wcor):
     return
 
 
-def focus_plot(wcor, twas_df):
+def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
     """
-    Plot zscores and local correlation structure for TWAS fine-mapping.
+    Plot TWAS results and fine-mapping for one region: on the left every model (dots), its tissue (numbered tiles)
+    and the correlation of predicted expression (triangle); on the right the PIPs by tissue and gene.
 
-    :param twas_df: pandas.DataFrame containing at least zscores and gene-names
-    :param wcor: numpy.ndarray matrix of sample correlation structure for predicted expression
+    :param wcor: list (one per population) of numpy.ndarray correlation matrices of predicted expression
+    :param twas_df: pandas.DataFrame containing at least zscores, PIPs, tissues and gene-names
+    :param tissue_order: list of tissues in database order, which sets each tissue's number (default: alphabetical)
+    :param highlight: str or None; tissues whose name contains it (case-insensitive) get orange tiles
 
     :return: list (one per population) of lists holding the matplotlib.figure.Figure
     """
+    _set_font()
 
     # filter out the null model
     twas_df = twas_df[twas_df["ens_gene_id"] != "NULL.MODEL"].copy()
     block = twas_df.iloc[0]["block"]
     n_twasz = np.sum(twas_df.columns.str.contains("twas_z"))
-    n_genes = len(twas_df.index)
-    longest_name = max(len(str(g)) for g in twas_df["mol_name"].values)
+    n_models = len(twas_df.index)
+    n_genes = twas_df["ens_gene_id"].nunique()
 
-    # layout in inches: one column per gene (so names never overlap), legend and colour bar in the right margin,
-    # and the triangle as deep as half its width (square cells) up to 5 inches
-    left, right, bottom, gap = 1.1, 2.4, 0.3, 0.15
+    # tissue numbers follow the database order, so a number means the same tissue in every plot
+    tissues_here = list(dict.fromkeys(twas_df["tissue"].astype(str).values))
+    order = [str(t) for t in (tissue_order if tissue_order is not None else sorted(tissues_here))]
+    order += [t for t in tissues_here if t not in order]
+    number = {t: k + 1 for k, t in enumerate(order)}
+    rows = order if len(order) <= MAX_TISSUE_ROWS else [t for t in order if t in tissues_here]
+    match = str(highlight).lower() if highlight else None
+    color = {t: TILE_HIGHLIGHT if match and match in t.lower() else TILE_OTHER for t in order}
+
+    # layout in inches: left, the models (one column each, so names never overlap) over the triangle; right, the
+    # PIP-by-tissue panel level with the scatter; the shared PIP legend on the far right
+    left, mid, right_gap, legend_w = 1.1, 0.6, 0.35, 1.9
+    bottom, gap, strip_h = 0.3, 0.15, 0.3
     top = 1.0 if n_twasz > 1 else 0.7  # room for the population title only when there is more than one population
-    plot_w = max(4.5, 0.19 * TEXT_SCALE * n_genes)
-    scatter_h = 3.2
+    plot_w = max(4.5, 0.19 * TEXT_SCALE * n_models)
+    grid_w = max(2.0, 0.30 * TEXT_SCALE * n_genes)
+    scatter_h = max(3.2, 0.3 * (len(rows) + 1.6))
+    # tissue names, measured in the plot font, plus room for the tiles
+    key_w = max([_text_width(_tissue_label(t), _fs(10)) for t in rows] + [_text_width("Gene (any tissue)", _fs(10), "bold")]) + 0.65
+    longest_name = max(len(str(g)) for g in twas_df["mol_name"].values)
     label_h = 0.085 * TEXT_SCALE * longest_name + 0.3
-    heat_h = min(plot_w / 2, 5.0) if n_genes > 1 else 0.0
-    fig_w = left + plot_w + right
-    fig_h = top + scatter_h + label_h + gap + heat_h + bottom
+    heat_h = min(plot_w / 2, 5.0) if n_models > 1 else 0.0
+    fig_w = left + plot_w + mid + key_w + grid_w + right_gap + legend_w
+    fig_h = top + scatter_h + strip_h + label_h + gap + heat_h + bottom
+    y_names = bottom + heat_h + gap
+    y_strip = y_names + label_h
+    y_scatter = y_strip + strip_h
+    x_key = left + plot_w + mid
+    x_grid = x_key + key_w
 
     all_plot = [None] * n_twasz
     for i in range(n_twasz):
@@ -149,16 +364,28 @@ def focus_plot(wcor, twas_df):
         twas_df[f"twas_p_pop{i+1}"] = -1 * stats.chi2.logsf(twas_df[f"twas_z_pop{i+1}"].values.astype(float) ** 2, 1) / np.log(10)
 
         fig = plt.figure(figsize=(fig_w, fig_h))
-        ax_scatter = fig.add_axes([left / fig_w, (bottom + heat_h + gap + label_h) / fig_h, plot_w / fig_w, scatter_h / fig_h])
+
+        def axes(x, y, w, h):
+            return fig.add_axes([x / fig_w, y / fig_h, w / fig_w, h / fig_h])
+
+        ax_scatter = axes(left, y_scatter, plot_w, scatter_h)
         make_scatter(ax_scatter, twas_df, idx=i)
         if n_twasz > 1:
             ax_scatter.set_title(f"{pf.num_convert(i+1)} Population", fontsize=_fs(13), pad=12)
-        fig.suptitle(f"Genomic Region: {block}", fontsize=_fs(14), y=1 - 0.3 / fig_h)
+        tissue_strip(axes(left, y_strip, plot_w, strip_h), twas_df, number, color, plot_w, strip_h)
 
-        if n_genes > 1:
-            ax_heat = fig.add_axes([left / fig_w, bottom / fig_h, plot_w / fig_w, heat_h / fig_h])
-            cax = fig.add_axes([(left + plot_w + 0.35) / fig_w, (bottom + 0.15 * heat_h) / fig_h, 0.18 / fig_w, 0.7 * heat_h / fig_h])
+        if n_models > 1:
+            ax_heat = axes(left, bottom, plot_w, heat_h)
+            cax = axes(left + plot_w + 0.35, bottom + 0.15 * heat_h, 0.18, 0.7 * heat_h)
             heatmap(ax_heat, cax, wcor[i])
+
+        tissue_grid(axes(x_grid, y_scatter, grid_w, scatter_h), axes(x_key, y_scatter, key_w, scatter_h),
+                    axes(x_grid, y_strip, grid_w, strip_h), twas_df, i, rows, number, color, key_w, scatter_h)
+
+        fig.legend(handles=_pip_handles(), title="PIP", loc="center left",
+                   bbox_to_anchor=((x_grid + grid_w + right_gap) / fig_w, (y_scatter + scatter_h / 2) / fig_h),
+                   frameon=False, borderaxespad=0, labelspacing=0.9, fontsize=_fs(10), title_fontsize=_fs(10))
+        fig.suptitle(f"Genomic Region: {block}", fontsize=_fs(14), y=1 - 0.3 / fig_h)
 
         plt.close(fig)
         all_plot[i] = [fig]

@@ -55,6 +55,10 @@ def rearrange_columns(df, prior_prob, trait):
         df.insert(len(df.columns), f"twas_z_pop{i+1}", tmp1)
         df.insert(len(df.columns), f"pips_pop{i+1}", tmp2)
         df.insert(len(df.columns), f"in_cred_set_pop{i+1}", tmp3)
+        # gene PIP right after the model's own PIP and credible-set flag
+        if f"gene_pip_pop{i+1}" in df.columns:
+            tmp4 = df.pop(f"gene_pip_pop{i+1}")
+            df.insert(len(df.columns), f"gene_pip_pop{i+1}", tmp4)
 
         # rearrange pips_me to the last rows
     if n_pop > 1:
@@ -62,6 +66,9 @@ def rearrange_columns(df, prior_prob, trait):
         tmp2 = df.pop("in_cred_set_me")
         df.insert(len(df.columns), "pips_me", tmp1)
         df.insert(len(df.columns), "in_cred_set_me", tmp2)
+        if "gene_pip_me" in df.columns:
+            tmp3 = df.pop("gene_pip_me")
+            df.insert(len(df.columns), "gene_pip_me", tmp3)
 
     return df
 
@@ -115,7 +122,7 @@ def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "t
     n_pop = len(meta_data)
     # model_id is numbered separately in each database, so populations are joined on the same key used to match them
     join_col = list(join_col)
-    pick_col = join_col + ["inference", "cv.R2", "cv.R2.pval", "inter_z", "twas_z", "pips"]
+    pick_col = join_col + ["inference", "cv.R2", "cv.R2.pval", "inter_z", "twas_z", "pips", "gene_pip"]
     for i in range(n_pop):
         df_tmp = pd.merge(meta_data[i], attr[i], left_on="model_id", right_index=True)
         if i != 0:
@@ -125,7 +132,8 @@ def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "t
                                           "inference": f"inference_pop{i+1}",
                                           "twas_z": f"twas_z_pop{i+1}",
                                           "inter_z": f"inter_z_pop{i+1}",
-                                          "pips": f"pips_pop{i+1}"})
+                                          "pips": f"pips_pop{i+1}",
+                                          "gene_pip": f"gene_pip_pop{i+1}"})
         df_tmp[f"ldregion_pop{i+1}"] = region[i]
         if i == 0:
             df = df_tmp
@@ -164,9 +172,11 @@ def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "t
     for i in range(n_pop):
         null_dict[f"twas_z_pop{i+1}"] = 0
         null_dict[f"pips_pop{i+1}"] = null_res[i]
+        null_dict[f"gene_pip_pop{i+1}"] = null_res[i]
         null_dict[f"ldregion_pop{i+1}"] = region[i]
         if i == (n_pop - 1) and i > 0:
             null_dict["pips_me"] = null_res[i+1]
+            null_dict["gene_pip_me"] = null_res[i+1]
     # df = df.append(null_dict, ignore_index=True)
     df = pd.concat([df, pd.DataFrame([null_dict])], ignore_index=True)
 
@@ -549,9 +559,14 @@ def calculate_pips(meta_data, wmat, ldmat, max_genes, prior_prob, intercept):
     m = len(meta_data[0])
     rm = range(m)
     k = m if max_genes > m else max_genes
+    # gene PIP: posterior that at least one of a gene's models (e.g. one per tissue) is causal.
+    # Rows are in the same gene order in every population, so the first population's IDs serve for all.
+    gene_code = pd.factorize(meta_data[0]["ens_gene_id"].values)[0]
+    n_gene = int(gene_code.max()) + 1 if m > 0 else 0
     # we want to do n_pop + 1 fine mapping, single ancestry, and then multi-ancestry
     for i in range(1 if n_pop == 1 else n_pop+1):
         pips_tmp = np.zeros(m)
+        gene_pips_tmp = np.full(n_gene, -np.inf)
         null_res_tmp = m * np.log(1 - prior_prob)
         marginal = null_res_tmp
         # enumerate all subsets
@@ -579,23 +594,30 @@ def calculate_pips(meta_data, wmat, ldmat, max_genes, prior_prob, intercept):
                 else:
                     pips_tmp[idx] = np.logaddexp(pips_tmp[idx], local)
 
+            # each gene counts once per configuration, however many of its models are in it
+            for g in {gene_code[idx] for idx in subset}:
+                gene_pips_tmp[g] = np.logaddexp(gene_pips_tmp[g], local)
+
         pips_tmp = np.exp(pips_tmp - marginal)
+        gene_pips_tmp = np.exp(gene_pips_tmp - marginal)[gene_code]  # back to one value per model row
         null_res_tmp = np.exp(null_res_tmp - marginal)
 
         if i == (len(null_res)-1) and i > 0:
             # store the me pips into first pop's metadata
             meta_data[0]["pips_me"] = pips_tmp
+            meta_data[0]["gene_pip_me"] = gene_pips_tmp
         else:
             # starting the second pop, it will have copy of piece warning even though I use .loc
             sub_meta = meta_data[i].copy()
             sub_meta["pips"] = pips_tmp
+            sub_meta["gene_pip"] = gene_pips_tmp
             meta_data[i] = sub_meta
         null_res[i] = null_res_tmp
     return meta_data, null_res, wcor
 
 
 
-def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=False, max_genes=3, ridge=0.1, prior_prob=1e-3, credible_level=0.9, plot=False, max_impute=0.5, min_r2pred=0.7, tissue_pr_gene = False, trait = "trait"):
+def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=False, max_genes=3, ridge=0.1, prior_prob=1e-3, credible_level=0.9, plot=False, max_impute=0.5, min_r2pred=0.7, tissue_pr_gene = False, trait = "trait", plot_highlight=None):
     """
     Perform a TWAS and fine-map the results.
 
@@ -613,6 +635,7 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     :param min_r2pred: minimum average LD-based imputation accuracy allowed for expression weight SNP Z-scores (default = 0.7)
     :param max_impute: maximum fraction of SNPs allowed to be missing per gene, and will be imputed using LD (default = 0.5)
     :param tissue_pr_gene: boolean variable to indicate whether genes are prioritized by tissues.
+    :param plot_highlight: str or None tissue to highlight in the plots (case-insensitive substring); plotting only
 
     :return: pandas.DataFrame containing the TWAS statistics and fine-mapping results if plot=False.
         (pandas.DataFrame, list of plot-objects) if plot=True
@@ -724,7 +747,11 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     if plot:
         log.info(f"Creating FOCUS plots at region {block}.")
         try:
-            plot_arr = pf.focus_plot(wcor, df)
+            # tissues in database order, so each tissue keeps the same number in every plot
+            db0 = pf.get_session(idx=0)
+            panels = pd.read_sql(db0.query(pf.RefPanel).statement, con=db0.connection())
+            tissue_order = panels.sort_values("id")["tissue"].drop_duplicates().tolist()
+            plot_arr = pf.focus_plot(wcor, df, tissue_order=tissue_order, highlight=plot_highlight)
         except Exception as err:
             # a plotting problem costs the plot, not the region's results
             log.warning(f"Could not create the FOCUS plot at region {block}: {err}")

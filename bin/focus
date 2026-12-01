@@ -789,6 +789,16 @@ def run_twas(args):
         MolecularFeature = pyfocus.MolecularFeature
         RefPanel = pyfocus.RefPanel
 
+        # --plot-highlight only colours tissue tiles in the plots; say which tissues it matches
+        if args.plot and args.plot_highlight:
+            db_tissues = pd.read_sql(session[0].query(RefPanel).statement, con=session[0].connection())["tissue"].unique()
+            hits = [t for t in db_tissues if args.plot_highlight.lower() in str(t).lower()]
+            if hits:
+                log.info(f"Plots highlight tissue(s): {', '.join(hits)}.")
+            else:
+                log.warning(f"--plot-highlight {args.plot_highlight} matches no tissue in the database "
+                            f"({', '.join(map(str, db_tissues))}); plots will have no highlight.")
+
         with open("{}.focus.tsv".format(args.output), "w") as output:
             log.info(f"Preparing user-defined locations at {args.locations}.")
 
@@ -915,7 +925,8 @@ def run_twas(args):
                     result = pyfocus.fine_map(local_gwas, snp_weights, local_ref, block, intercept=args.intercept,
                                               max_genes=args.max_genes, ridge=args.ridge_term, prior_prob=prior_prob,
                                               credible_level=args.credible_level, plot=args.plot, min_r2pred=args.min_r2pred,
-                                              max_impute=args.max_impute, tissue_pr_gene = tissue_pr_gene, trait = args.trait)
+                                              max_impute=args.max_impute, tissue_pr_gene = tissue_pr_gene, trait = args.trait,
+                                              plot_highlight=args.plot_highlight)
 
                     # fine-map can break and return early if there are issues so check for non-None result
                     if result is not None:
@@ -1240,6 +1251,9 @@ def build_focus_parser(subp):
     # plotting options
     fmp.add_argument("-p", "--plot", action="store_true", default=False,
                      help="Generate fine-mapping plots.")
+    fmp.add_argument("--plot-highlight", default=None,
+                     help="Tissue to highlight in the plots (case-insensitive part of the name, e.g. 'hair' matches "
+                          "'hair_follicles'). Changes the plots only, not the fine-mapping.")
     # misc options
     fmp.add_argument("-q", "--quiet", default=False, action="store_true",
                       help="Do not print anything to stdout.")
