@@ -99,7 +99,7 @@ def add_credible_set(df, credible_set=0.9):
 
     return df
 
-def create_output(meta_data, attr, null_res, region):
+def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "tissue", "ref_name")):
     """
     Creates TWAS pandas.DataFrame output.
 
@@ -107,13 +107,15 @@ def create_output(meta_data, attr, null_res, region):
     :param attr: pandas.DataFrame Prediction performance metadata about gene models
     :param null_res: float posterior probability of the null
     :param region: str region identifier
+    :param join_col: columns identifying the same gene in every population (only used with more than one population)
 
     :return: pandas.DataFrame TWAS summary results
     """
     # merge attributes
     n_pop = len(meta_data)
-    join_col = ["ens_gene_id", "tissue", "model_id"]
-    pick_col = ["ens_gene_id", "tissue", "model_id", "inference", "cv.R2", "cv.R2.pval", "inter_z", "twas_z", "pips"]
+    # model_id is numbered separately in each database, so populations are joined on the same key used to match them
+    join_col = list(join_col)
+    pick_col = join_col + ["inference", "cv.R2", "cv.R2.pval", "inter_z", "twas_z", "pips"]
     for i in range(n_pop):
         df_tmp = pd.merge(meta_data[i], attr[i], left_on="model_id", right_index=True)
         if i != 0:
@@ -134,8 +136,8 @@ def create_output(meta_data, attr, null_res, region):
                 raise ValueError(f"Cannot column binds output due to different rows for populations.")
                 return None
 
-    # sort by tx start site and we're good to go
-    df = df.sort_values(by="tx_start")
+    # sort by tx start site and we're good to go (stable, so rows keep the order of the correlation matrix)
+    df = df.sort_values(by="tx_start", kind="stable")
 
     # chrom is listed twice (once from weight and once from molfeature)
     idxs = np.where(df.columns.str.contains("chrom"))[0]
@@ -221,9 +223,11 @@ def align_data(gwas, ref_geno, wcollection, min_r2pred=0.7, max_impute=0.5, ridg
     ref_snps[pf.GWAS.A2COL] = ref_snps[pf.LDRefPanel.A2COL]
 
     # collapse the gene models into a single weight matrix
+    # model_id is part of the grouping so that two models sharing a gene ID, tissue and method
+    # (e.g. different genes mapped to one Ensembl ID at import) are never pooled into one model
     idxs = []
     final_df = None
-    for eid, model in wcollection.groupby(["ens_gene_id", "tissue", "inference", "ref_name"]):
+    for eid, model in wcollection.groupby(["ens_gene_id", "tissue", "inference", "ref_name", "model_id"]):
         log.debug(f"Aligning weights for gene {eid}.")
 
         # merge local model with the reference panel
@@ -328,7 +332,7 @@ def align_data(gwas, ref_geno, wcollection, min_r2pred=0.7, max_impute=0.5, ridg
             notna_snps = ref_snps[f"model_{idxs[i]}"].loc[pd.notna(ref_snps[f"model_{idxs[i]}"])]
             # we want to only look at those SNPs that have actual weights
             mean_r2 = np.mean(all_r2pred[notna_snps.index])
-            gene_name = wcollection.loc[idxs[0]]["mol_name"]
+            gene_name = wcollection.loc[idxs[i]]["mol_name"]
             if mean_r2 < min_r2pred:
                 log.warning(f"{gene_name} has mean GWAS Z-score imputation r2 of {mean_r2}, which is less than the default {min_r2pred}. Skipping.")
                 rem_idx.append(idxs[i])
@@ -358,8 +362,8 @@ def align_data(gwas, ref_geno, wcollection, min_r2pred=0.7, max_impute=0.5, ridg
     # remove duplicated columns
     meta_data = meta_data.loc[:, ~meta_data.columns.duplicated()]
 
-    # re-rorder by tx_start
-    ranks = np.argsort(meta_data["tx_start"].values)
+    # re-rorder by tx_start (stable, so genes with the same start keep a fixed order)
+    ranks = np.argsort(meta_data["tx_start"].values, kind="stable")
     wmat = wmat.T[ranks].T
     meta_data = meta_data.iloc[ranks].reset_index(drop = True)
 
@@ -639,10 +643,24 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
         else:
             gwas[i], wmat[i], meta_data[i], ldmat[i] = parameters_tmp
 
-    # Get common genes (genes-tissue pair) across populations
-    # if genes are not prioritized by tissue, use ens_gene_id, tissue, and model_id to be identifier
-    # if genes are prioritized by tissue, use ens_gene_id, and model_id to be identifier
-    gene_identifier = ["ens_gene_id", "model_id", "ref_name"] if tissue_pr_gene else ["ens_gene_id", "model_id", "tissue", "ref_name"]
+    # Get common genes (genes-tissue pair) across populations.
+    # One population: model_id keeps every model as its own entry, even when two models share a gene ID.
+    # Several populations: each database numbers its own models, so model_id cannot match across databases.
+    # Match on gene, tissue and panel name instead (databases must be imported with the same --name and --tissue).
+    if n_pop == 1:
+        gene_identifier = ["ens_gene_id", "model_id", "ref_name"] if tissue_pr_gene else ["ens_gene_id", "model_id", "tissue", "ref_name"]
+    else:
+        gene_identifier = ["ens_gene_id", "ref_name"] if tissue_pr_gene else ["ens_gene_id", "tissue", "ref_name"]
+        for i in range(n_pop):
+            # a gene with more than one model under this key cannot be matched across populations; drop it
+            dup = meta_data[i].duplicated(gene_identifier, keep=False).values
+            if dup.any():
+                dup_genes = sorted(set(map(str, meta_data[i].ens_gene_id.values[dup])))
+                log.warning(f"Dropping {len(dup_genes)} gene(s) with more than one model in population {i + 1} "
+                            f"at region {block}: {', '.join(dup_genes[:5])}")
+                wmat[i] = wmat[i].T[~dup].T
+                meta_data[i] = meta_data[i].loc[~dup].reset_index(drop=True)
+
     gene_set = meta_data[0][gene_identifier]
     for i in range(n_pop - 1):
         gene_set = pd.merge(gene_set, meta_data[i+1][gene_identifier], how = "inner")
@@ -655,10 +673,13 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
 
     log.info(f"Running TWAS.")
     # to select genes in wmat and meta data
-    gene_set = gene_set.reset_index(names="idx")
+    # (reset_index().rename() rather than reset_index(names=), which needs pandas >= 1.5)
+    gene_set = gene_set.reset_index(drop=True).reset_index().rename(columns={"index": "idx"})
     for i in range(n_pop):
         df_tmp = pd.merge(meta_data[i], gene_set, how = "left", on = gene_identifier)
         idx = np.where(~np.isnan(df_tmp.idx.values))[0]
+        # same gene order in every population (the order of gene_set), so position k is the same gene in all of them
+        idx = idx[np.argsort(df_tmp.idx.values[idx], kind="stable")]
         sub_wmat = wmat[i].T[idx].T
         sub_meta = meta_data[i].iloc[idx, :].copy()
 
@@ -695,7 +716,7 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
 
     # dont sort here to make plotting easier
 
-    df = create_output(meta_data, attr, null_res, region)
+    df = create_output(meta_data, attr, null_res, region, join_col=gene_identifier)
     # Output the partition blocks where focus performs
     df.insert(0, "block", block)
 

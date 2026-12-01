@@ -961,8 +961,9 @@ def get_tissue_prioritized_genes(snp_weights, tissue, session, metric="cv.R2", s
 
     # "ens_tx_id" is likely to be None which breaks this
     # just use gene-id for now until Tx models become fully incorporated
-    for data, model in snp_weights.groupby(["ens_gene_id", "tissue", "inference", "ref_name"]):
-        eid, mtissue, inference, ref_name = data
+    # model_id in the grouping so each model is judged on its own (never pooled with another model of the same gene ID)
+    for data, model in snp_weights.groupby(["ens_gene_id", "tissue", "inference", "ref_name", "model_id"]):
+        eid, mtissue, inference, ref_name, _ = data
 
         local_mid = model.model_id.unique()[0]
         attr = attrs[attrs.model_id == local_mid]
