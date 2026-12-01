@@ -92,6 +92,8 @@ class FocusMixin(object):
 class RefPanel(Base, FocusMixin):
 
     # Main attributes
+    # id declared explicitly so it is the first column (kept from the multi-ancestry rTWAS setup, Sep 2025)
+    id = Column(Integer, primary_key=True, autoincrement=True)
     ref_name = Column(String(128), nullable=False)
     tissue = Column(String(128), nullable=False)
     assay = Column(String(128))
@@ -120,9 +122,12 @@ class Model(Base, FocusMixin):
     attrs = relationship("ModelAttribute", back_populates="model")
 
 
-class ModelAttribute(Base, FocusMixin):
+class ModelAttribute(Base):
+    # written out instead of using FocusMixin, so that id is the first column
+    # (kept from the multi-ancestry rTWAS setup, Sep 2025)
+    __tablename__ = "modelattribute"
 
-    # Main
+    id = Column(Integer, primary_key=True, autoincrement=True)
     attr_name = Column(String(128), nullable=False)
     value = Column(Float)
 
