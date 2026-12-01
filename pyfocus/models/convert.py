@@ -258,7 +258,7 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
             r2 = values[rsq_idx][top1_idx]
             method = "top1"
             r2idx = top1_idx
-            pval = values[pval_idx, idx]
+            pval = values[pval_idx, top1_idx]
 
         wgts = wgts.T[r2idx]
 
