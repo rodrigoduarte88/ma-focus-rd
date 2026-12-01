@@ -341,15 +341,17 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
     # PIP-by-tissue panel level with the scatter; the shared PIP legend on the far right
     left, mid, right_gap, legend_w = 1.1, 0.6, 0.35, 1.9
     bottom, gap, strip_h = 0.3, 0.15, 0.3
-    top = 1.0 if n_twasz > 1 else 0.7  # room for the population title only when there is more than one population
-    plot_w = max(4.5, 0.19 * TEXT_SCALE * n_models)
-    grid_w = max(2.0, 0.30 * TEXT_SCALE * n_genes)
+    top = 1.15 if n_twasz > 1 else 0.9  # room for the population title only when there is more than one population
+    # panels grow with the number of models/genes; the minimums keep regions with one or two genes narrow
+    plot_w = max(1.6, 0.19 * TEXT_SCALE * n_models)
+    grid_w = max(0.9, 0.30 * TEXT_SCALE * n_genes)
     scatter_h = max(3.2, 0.3 * (len(rows) + 1.6))
     # tissue names, measured in the plot font, plus room for the tiles
     key_w = max([_text_width(_tissue_label(t), _fs(10)) for t in rows] + [_text_width("Gene (any tissue)", _fs(10), "bold")]) + 0.65
     longest_name = max(len(str(g)) for g in twas_df["mol_name"].values)
     label_h = 0.085 * TEXT_SCALE * longest_name + 0.3
-    heat_h = min(plot_w / 2, 5.0) if n_models > 1 else 0.0
+    tri_h = min(plot_w / 2, 5.0)  # triangle as deep as half its width (square cells), up to 5 inches
+    heat_h = max(tri_h, 1.8) if n_models > 1 else 0.0  # at least 1.8 inches so the colour bar stays readable
     fig_w = left + plot_w + mid + key_w + grid_w + right_gap + legend_w
     fig_h = top + scatter_h + strip_h + label_h + gap + heat_h + bottom
     y_names = bottom + heat_h + gap
@@ -375,7 +377,7 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
         tissue_strip(axes(left, y_strip, plot_w, strip_h), twas_df, number, color, plot_w, strip_h)
 
         if n_models > 1:
-            ax_heat = axes(left, bottom, plot_w, heat_h)
+            ax_heat = axes(left, bottom + heat_h - tri_h, plot_w, tri_h)
             cax = axes(left + plot_w + 0.35, bottom + 0.15 * heat_h, 0.18, 0.7 * heat_h)
             heatmap(ax_heat, cax, wcor[i])
 
