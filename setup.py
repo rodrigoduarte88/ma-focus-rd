@@ -19,10 +19,8 @@ st.setup(
         # this is the minimum to perform fine-mapping given a prebuilt db.
         # functions that require addtl modules will warn/raise error
         # this is to minimize dependencies for the most-used scenario
-        "opencv-python",
         "sqlalchemy",
         "matplotlib>=3.1.0",
-        "seaborn",
         "numpy",
         "scipy",
         "pandas>=0.23.0",

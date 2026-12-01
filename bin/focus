@@ -921,7 +921,7 @@ def run_twas(args):
                         for i in range(n_pop):
                             for j, plot in enumerate(plots[i]):
                                 fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.pdf"
-                                plot.savefig(fig_name, format="pdf", dpi=600)
+                                plot.savefig(fig_name, format="pdf", dpi=600, bbox_inches="tight")
                     pyfocus.write_output(result, output, append=written)
                     written = True
 

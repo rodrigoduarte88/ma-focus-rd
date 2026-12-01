@@ -4,164 +4,116 @@ matplotlib.use("Agg")  # forces matplotlib to not launch X11 window
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import numpy as np
-import seaborn as sns
-import pandas as pd
-import cv2
 import pyfocus as pf
 
 from scipy import stats
-from matplotlib.patches import Patch
+from matplotlib.collections import PatchCollection
 from matplotlib.lines import Line2D
+from matplotlib.patches import Polygon
 
 __all__ = ["focus_plot"]
 
-def make_scatter(twas_df, idx = 1):
-    """
-    Make a scatterplot of zscore values with gene names as xtick labels.
+# Size settings. Text is TEXT_SCALE x matplotlib's default sizes; dots are DOT_SCALE x the diameters the
+# original FOCUS legend used. Change these two numbers to rescale every FOCUS plot.
+TEXT_SCALE = 1.2
+DOT_SCALE = 1.4
 
-    :param twas_df: pandas.DataFrame containing at least zscores and gene-names
+# PIP bins: upper edges, legend labels, fill colours and dot diameters (points, before DOT_SCALE)
+PIP_EDGES = [0.2, 0.4, 0.6, 0.8]
+PIP_LABELS = ["[0.0, 0.2)", "[0.2, 0.4)", "[0.4, 0.6)", "[0.6, 0.8)", "[0.8, 1.0]"]
+PIP_COLORS = ["#e4f1fe", "#bdd7e7", "#6baed6", "#3182bd", "#08519c"]
+PIP_DIAMETERS = [2, 4, 8, 10, 12]
+
+
+def _fs(size):
+    """Font size in points, scaled by TEXT_SCALE."""
+    return size * TEXT_SCALE
+
+
+def make_scatter(ax, twas_df, idx=0):
+    """
+    Plot TWAS -log10(p) for each gene, with dot size and colour by PIP and the PIP legend to the right.
+
+    :param ax: matplotlib Axes to draw on
+    :param twas_df: pandas.DataFrame containing at least p-values, PIPs and gene-names, in plotting order
     :param idx: int indicator for the number of population (first plot is 0)
 
-    :return: numpy.ndarray (RGB) formatted scatterplot of zscores
+    :return: None
     """
-    mpl.rcParams["figure.figsize"] = [6.4, 4.8]
-    fig, ax = plt.subplots()
-
-    size_arr = []
-    color_arr = []
-    custom_palette = ["#e4f1fe", "#bdd7e7", "#6baed6", "#3182bd", "#08519c"]
-    size_palette = [2, 4, 8, 10, 12]
-
-    for i, row in twas_df.iterrows():
-        pip = row[f"pips_pop{idx + 1}"]
-        if pip < 0.2:
-            color_arr.append(custom_palette[0])
-            size_arr.append(size_palette[0])
-        elif 0.2 <= pip < 0.40:
-            color_arr.append(custom_palette[1])
-            size_arr.append(size_palette[1])
-        elif 0.40 <= pip < 0.60:
-            color_arr.append(custom_palette[2])
-            size_arr.append(size_palette[2])
-        elif 0.60 <= pip < 0.80:
-            color_arr.append(custom_palette[3])
-            size_arr.append(size_palette[3])
-        else:
-            color_arr.append(custom_palette[4])
-            size_arr.append(size_palette[4])
-
     n_rows = len(twas_df.index)
-    x_values = np.arange(1, n_rows + 1)
-    ax.scatter(x=x_values, y=twas_df[f"twas_p_pop{idx + 1}"].values, s=size_arr, c=color_arr, edgecolor="black")
+    x_values = np.arange(n_rows)
+    y_values = twas_df[f"twas_p_pop{idx + 1}"].values.astype(float)
 
-    # create legend
-    legend_elements = [
-        Line2D([0], [0], marker="o", color="w", label="[0.0, 0.2)",
-               markerfacecolor=custom_palette[0], markersize=size_palette[0], markeredgecolor="k"),
-        Line2D([1], [1], marker="o", color="w", label="[0.2, 0.4)",
-               markerfacecolor=custom_palette[1], markersize=size_palette[1], markeredgecolor="k"),
-        Line2D([2], [2], marker="o", color="w", label="[0.4, 0.6)",
-               markerfacecolor=custom_palette[2], markersize=size_palette[2], markeredgecolor="k"),
-        Line2D([3], [3], marker="o", color="w", label="[0.6, 0.8)",
-               markerfacecolor=custom_palette[3], markersize=size_palette[3], markeredgecolor="k"),
-        Line2D([4], [4], marker="o", color="w", label="[0.8, 1.0]",
-               markerfacecolor=custom_palette[4], markersize=size_palette[4], markeredgecolor="k")]
-    plt.legend(handles=legend_elements, loc="best", title="PIP")
+    # PIP bin for each gene (NaN goes to the top bin, as in the original code)
+    pips = twas_df[f"pips_pop{idx + 1}"].values.astype(float)
+    bins = np.searchsorted(PIP_EDGES, pips, side="right")
+    diameters = np.array(PIP_DIAMETERS, dtype=float)[bins] * DOT_SCALE
+    colors = np.array(PIP_COLORS)[bins]
 
-    n_rows = len(twas_df.index)
-    gene_names = twas_df["mol_name"].values
+    # scatter sizes are areas (points^2); legend marker sizes are diameters, so both use the same diameters
+    ax.scatter(x=x_values, y=y_values, s=diameters ** 2, c=colors, edgecolors="black", linewidths=0.6, zorder=3)
 
-    plt.xticks(np.arange(1, n_rows + 1, 1.0))
-    plt.xticks(x_values, labels=gene_names, rotation="vertical")
-    plt.subplots_adjust(bottom=0.25)  # make room for xlabel
+    legend_elements = [Line2D([0], [0], marker="o", linestyle="none", label=label,
+                              markerfacecolor=color, markeredgecolor="black", markeredgewidth=0.6,
+                              markersize=diameter * DOT_SCALE)
+                       for label, color, diameter in zip(PIP_LABELS, PIP_COLORS, PIP_DIAMETERS)]
+    ax.legend(handles=legend_elements, title="PIP", loc="center left", bbox_to_anchor=(1.02, 0.5),
+              frameon=False, borderaxespad=0, labelspacing=0.9, fontsize=_fs(10), title_fontsize=_fs(10))
 
-    plt.ylabel("$-\log_{10}(p)$", fontsize=18)
-    plt.xlabel("")
+    ax.set_xticks(x_values)
+    ax.set_xticklabels([str(g) for g in twas_df["mol_name"].values], rotation="vertical", fontsize=_fs(10))
+    ax.set_xlim(-0.5, n_rows - 0.5)
+    ymax = np.nanmax(y_values) if np.any(np.isfinite(y_values)) else 1.0
+    ax.set_ylim(0, ymax * 1.12 + 0.1)
+    ax.tick_params(axis="y", labelsize=_fs(10))
+    ax.set_ylabel(r"TWAS $-\log_{10}(p)$", fontsize=_fs(14))
 
     # drop right/top axis bars
     ax.spines["right"].set_visible(False)
     ax.spines["top"].set_visible(False)
 
-    fig.tight_layout()
-    fig.canvas.draw()
-
-    # save as numpy.ndarray format
-    data = np.fromstring(fig.canvas.tostring_rgb(), dtype=np.uint8, sep="")
-    scatter_plot = data.reshape(fig.canvas.get_width_height()[::-1] + (3,))
-
-    return scatter_plot
+    return
 
 
-def heatmap(wcor):
+def heatmap(ax, cax, wcor):
     """
-    Make a scatterplot of zscore values with gene names as xtick labels.
+    Draw the correlation of predicted expression as a downward triangle under the genes, each cell centred
+    between the two genes it compares, with the colour bar to the right.
 
+    :param ax: matplotlib Axes for the triangle (x-axis in gene positions, as in the scatter above it)
+    :param cax: matplotlib Axes for the colour bar
     :param wcor: numpy.ndarray matrix of sample correlation structure for predicted expression
 
-    :return: numpy.ndarray (RGB) formatted heatmap of correlation structure
+    :return: None
     """
-    mpl.rcParams["figure.figsize"] = [6.4, 6.4]
-    fig = plt.figure()
-    fig.subplots_adjust(bottom=0.20, left=0.28)
-    mask = np.zeros_like(wcor, dtype=bool)
-    mask[np.triu_indices_from(mask)] = True
-    ax = sns.heatmap(wcor, mask=mask, cmap="RdBu_r", square=True,
-                     linewidths=0, cbar=False, xticklabels=False, yticklabels=False, ax=None,
-                     vmin=-1, vmax=1)
-    ax.margins(2)
-    ax.set_aspect("equal", "box")
-    fig.canvas.draw()
+    n_genes = wcor.shape[0]
+    cells = []
+    values = []
+    for i in range(n_genes):
+        for j in range(i + 1, n_genes):
+            cx, cy = (i + j) / 2, -(j - i) / 2
+            cells.append(Polygon([(cx - 0.5, cy), (cx, cy + 0.5), (cx + 0.5, cy), (cx, cy - 0.5)], closed=True))
+            values.append(wcor[i, j])
 
-    # save image as numpy array
-    data = np.fromstring(fig.canvas.tostring_rgb(), dtype=np.uint8, sep="")
-    img = data.reshape(fig.canvas.get_width_height()[::-1] + (3,))
-
-    # rotate heatmap to make upside-down triangle shape
-    rows, cols, ch = img.shape
-    M = cv2.getRotationMatrix2D((cols / 2, rows / 2), 45, 1)
-    dst = cv2.warpAffine(img, M, (cols, rows), borderMode=cv2.BORDER_CONSTANT,
-                         borderValue=(255, 255, 255))
-
-    # trim extra whitespace
-    crop_img = dst[int(dst.shape[0] / 2.5):int(dst.shape[0] / 1.1)]
-
-    return crop_img
-
-def heatmap_colorbar():
-    """
-    Make a colorbar legend for correlation heatmap for range [-1,1].
-
-    :param: None
-
-    :return: numpy.ndarray (RGB) formatted colorbar for range [-1,1]
-    """
-    fig = plt.figure(figsize=(3.0, 1.0))
-    ax1 = fig.add_axes([0.05, 0.80, 0.9, 0.15])
     norm = mpl.colors.Normalize(vmin=-1, vmax=1)
-    cmap = mpl.cm.get_cmap("RdBu_r")
-    mpl.colorbar.ColorbarBase(ax1, cmap=cmap, norm=norm, orientation="horizontal", ticks=[-1, -.50, 0, .50, 1])
+    collection = PatchCollection(cells, cmap="RdBu_r", norm=norm, edgecolor="none", linewidth=0)
+    collection.set_array(np.array(values))
+    # very large regions: store the triangle as an image inside the PDF to keep the file small
+    collection.set_rasterized(n_genes > 150)
+    ax.add_collection(collection)
+    ax.set_xlim(-0.5, n_genes - 0.5)
+    ax.set_ylim(-n_genes / 2, 0)
+    ax.axis("off")
 
-    # convert to numpy array format
-    fig.canvas.draw()
-    data = np.fromstring(fig.canvas.tostring_rgb(), dtype=np.uint8, sep="")
-    colorbar = data.reshape(fig.canvas.get_width_height()[::-1] + (3,))
+    mappable = mpl.cm.ScalarMappable(norm=norm, cmap="RdBu_r")
+    mappable.set_array([])
+    colorbar = ax.figure.colorbar(mappable, cax=cax, ticks=[-1, -.50, 0, .50, 1])
+    colorbar.ax.tick_params(labelsize=_fs(10))
+    colorbar.set_label("Correlation of\npredicted expression", fontsize=_fs(10))
+    colorbar.outline.set_visible(False)
 
-    # reshape and fill to match width of heatmap
-    new_size = (colorbar.shape[0], colorbar.shape[1])
-    desired_size_w = 640
-    desired_size_h = 100
-    delta_w = desired_size_w - new_size[1]
-    delta_h = desired_size_h - new_size[0]
-    top, bottom = delta_h // 2, delta_h - (delta_h // 2)
-    left, right = delta_w // 2, delta_w - (delta_w // 2)
-    left += 18  # make colorbar line up with heatmap
-    right -= 18
+    return
 
-    # fill in extra space with whitespace
-    color = [255, 255, 255]
-    colorbar = cv2.copyMakeBorder(colorbar, top, bottom, left, right, cv2.BORDER_CONSTANT, value=color)
-
-    return colorbar
 
 def focus_plot(wcor, twas_df):
     """
@@ -170,36 +122,43 @@ def focus_plot(wcor, twas_df):
     :param twas_df: pandas.DataFrame containing at least zscores and gene-names
     :param wcor: numpy.ndarray matrix of sample correlation structure for predicted expression
 
-    :return: matplotlib.figure.Figure object containing plot of zscores and local correlation heatmap
+    :return: list (one per population) of lists holding the matplotlib.figure.Figure
     """
 
     # filter out the null model
-    twas_df = twas_df[twas_df["ens_gene_id"] != "NULL.MODEL"]
+    twas_df = twas_df[twas_df["ens_gene_id"] != "NULL.MODEL"].copy()
     block = twas_df.iloc[0]["block"]
     n_twasz = np.sum(twas_df.columns.str.contains("twas_z"))
+    n_genes = len(twas_df.index)
+    longest_name = max(len(str(g)) for g in twas_df["mol_name"].values)
 
-    # add p-value to compute -log10 p
+    # layout in inches: one column per gene (so names never overlap), legend and colour bar in the right margin,
+    # and the triangle as deep as half its width (square cells) up to 5 inches
+    left, right, top, bottom, gap = 1.1, 2.4, 1.0, 0.3, 0.15
+    plot_w = max(4.5, 0.19 * TEXT_SCALE * n_genes)
+    scatter_h = 3.2
+    label_h = 0.085 * TEXT_SCALE * longest_name + 0.3
+    heat_h = min(plot_w / 2, 5.0) if n_genes > 1 else 0.0
+    fig_w = left + plot_w + right
+    fig_h = top + scatter_h + label_h + gap + heat_h + bottom
+
     all_plot = [None] * n_twasz
     for i in range(n_twasz):
-        tmp_p = -1 * stats.chi2.logsf(twas_df[f"twas_z_pop{i+1}"].values ** 2, 1)
-        twas_df.insert(len(twas_df.columns), f"twas_p_pop{i+1}", tmp_p)
+        # chi2.logsf gives the natural log of p; divide by log(10) for -log10(p)
+        twas_df[f"twas_p_pop{i+1}"] = -1 * stats.chi2.logsf(twas_df[f"twas_z_pop{i+1}"].values.astype(float) ** 2, 1) / np.log(10)
 
-        scatter_plot = make_scatter(twas_df, idx=i)
-        crop_img = heatmap(wcor[i])
-        colorbar = heatmap_colorbar()
+        fig = plt.figure(figsize=(fig_w, fig_h))
+        ax_scatter = fig.add_axes([left / fig_w, (bottom + heat_h + gap + label_h) / fig_h, plot_w / fig_w, scatter_h / fig_h])
+        make_scatter(ax_scatter, twas_df, idx=i)
+        ax_scatter.set_title(f"{pf.num_convert(i+1)} Population", fontsize=_fs(13), pad=12)
+        fig.suptitle(f"Genomic Region: {block}", fontsize=_fs(14), y=1 - 0.3 / fig_h)
 
-        # combine plots
-        numpy_vertical_concat = np.concatenate((scatter_plot, crop_img), axis=0)
-        numpy_vertical_concat = np.concatenate((numpy_vertical_concat, colorbar), axis=0)
-        # numpy_vertical_concat = cv2.resize(numpy_vertical_concat, (0, 0), fx=2.5, fy=2.5)
+        if n_genes > 1:
+            ax_heat = fig.add_axes([left / fig_w, bottom / fig_h, plot_w / fig_w, heat_h / fig_h])
+            cax = fig.add_axes([(left + plot_w + 0.35) / fig_w, (bottom + 0.15 * heat_h) / fig_h, 0.18 / fig_w, 0.7 * heat_h / fig_h])
+            heatmap(ax_heat, cax, wcor[i])
 
-        fig = plt.figure()
-        plt.imshow(numpy_vertical_concat)
-        plt.title(f"{pf.num_convert(i+1)} Population")
-        plt.suptitle(f"Genomic Region: {block}")
-        plt.axis("off")
-        plot_arr = [fig]
-        plt.close("all")
-        all_plot[i] = plot_arr
+        plt.close(fig)
+        all_plot[i] = [fig]
 
     return all_plot
