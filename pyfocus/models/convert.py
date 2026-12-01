@@ -12,7 +12,7 @@ __all__ = ["import_fusion", "import_predixcan"]
 
 COUNT = 250
 
-def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_table, session):
+def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_table, session, no_query=False):
     """
     Import weights from a FUSION Rdata into the FOCUS db.
 
@@ -23,6 +23,8 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
     :param from_gencode: bool, convert gencode_ids to ens_ids. Only works with use_ens_id == True
     :param rsid_table: str, name of the rsid table to use
     :param session: sqlalchemy.Session object for the FOCUS db
+    :param no_query: bool, skip mygene and take gene ID, name and type from the ENSG, GENE and TYPE (optional)
+        columns of the .pos file. Each ENSG must appear once.
 
     :return:  None
     """
@@ -36,13 +38,14 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
 
     import numpy as np
     try:
-        import mygene
+        if not no_query:
+            import mygene
         # suppress warnings about R build
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             import rpy2.robjects as robj
     except ImportError:
-        log.error("Import submodule requires mygene and rpy2 to be installed.")
+        log.error("Import submodule requires rpy2, and mygene unless --no-query is used.")
         raise
 
     log.info(f"Starting import from FUSION database {path}")
@@ -52,10 +55,7 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
     load_func = robj.r['load']
     local_dir = os.path.dirname(os.path.abspath(path))
 
-    # we need this to grab Ensembl IDs for genes
-    mg = mygene.MyGeneInfo()
-
-    # WGT ID CHR P0 P1
+    # WGT ID CHR P0 P1 (with --no-query also ENSG GENE, and optionally TYPE)
     fusion_db = pd.read_csv(path, delim_whitespace=True)
     if use_ens_id and from_gencode:
         # likely importing from GTEx. Pull underlying ensemble id from gencode id
@@ -63,21 +63,39 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
     else:
         genes = fusion_db.ID.values
 
-    # we need to do batch queries in order to not get throttled by the mygene servers
-    
-    log.info("Querying mygene servers for gene annotations")
-    if use_ens_id:
-        results = mg.querymany(genes, scopes="ensembl.gene", verbose=False,
-                               fields="ensembl.gene,genomic_pos,symbol,ensembl.type_of_gene,alias", species="human")
-    else:
-        # a lot of older gene expression datasets have outdated symbols. include
-        # alias here to help match them up with ens-id
-        results = mg.querymany(genes, scopes="symbol,alias", verbose=False,
-                               fields="ensembl.gene,genomic_pos,symbol,ensembl.type_of_gene,alias", species="human")
-
     res_map = defaultdict(list)
-    for result in results:
-        res_map[result["query"]].append(result)
+    HAS_TYPE = "TYPE" in fusion_db.columns
+    if no_query:
+        # gene IDs come from the .pos file, so they must be present and unique
+        missing = [c for c in ["ENSG", "GENE"] if c not in fusion_db.columns]
+        if missing:
+            raise ValueError(f"--no-query needs ENSG and GENE columns in {path}; missing: {', '.join(missing)}")
+        if fusion_db.ENSG.isna().any():
+            raise ValueError(f"--no-query: {fusion_db.ENSG.isna().sum()} rows have no ENSG in {path}")
+        dups = fusion_db.ENSG[fusion_db.ENSG.duplicated()].unique()
+        if len(dups) > 0:
+            raise ValueError(f"--no-query: {len(dups)} ENSG IDs appear more than once in {path} "
+                             f"(e.g. {', '.join(map(str, dups[:5]))})")
+        if use_ens_id or from_gencode:
+            log.warning("--no-query is set, so --use-ens-id and --from-gencode are ignored")
+        log.info("Skipping mygene: gene ID, name and type taken from the ENSG, GENE and TYPE columns")
+    else:
+        # we need this to grab Ensembl IDs for genes
+        mg = mygene.MyGeneInfo()
+
+        # we need to do batch queries in order to not get throttled by the mygene servers
+        log.info("Querying mygene servers for gene annotations")
+        if use_ens_id:
+            results = mg.querymany(genes, scopes="ensembl.gene", verbose=False,
+                                   fields="ensembl.gene,genomic_pos,symbol,ensembl.type_of_gene,alias", species="human")
+        else:
+            # a lot of older gene expression datasets have outdated symbols. include
+            # alias here to help match them up with ens-id
+            results = mg.querymany(genes, scopes="symbol,alias", verbose=False,
+                                   fields="ensembl.gene,genomic_pos,symbol,ensembl.type_of_gene,alias", species="human")
+
+        for result in results:
+            res_map[result["query"]].append(result)
 
     # load rsid_table if we have one
     dict_rsid_table = None
@@ -115,6 +133,12 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
 
         gene_info = dict()
         id_dict = dict()
+        if no_query:
+            # take everything from the .pos row; res_map is empty, so the mygene loop below does nothing
+            gene_info["geneid"] = str(row.ENSG)
+            gene_info["type"] = row.TYPE if HAS_TYPE and not pd.isna(row.TYPE) else None
+            g_name = row.GENE if not pd.isna(row.GENE) else str(row.ENSG)
+
         if use_ens_id and from_gencode:
             lookup_g_name = re.sub("(.*)\.\\d+", "\\1", g_name)
         else:
