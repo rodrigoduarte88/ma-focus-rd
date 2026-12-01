@@ -134,7 +134,8 @@ def focus_plot(wcor, twas_df):
 
     # layout in inches: one column per gene (so names never overlap), legend and colour bar in the right margin,
     # and the triangle as deep as half its width (square cells) up to 5 inches
-    left, right, top, bottom, gap = 1.1, 2.4, 1.0, 0.3, 0.15
+    left, right, bottom, gap = 1.1, 2.4, 0.3, 0.15
+    top = 1.0 if n_twasz > 1 else 0.7  # room for the population title only when there is more than one population
     plot_w = max(4.5, 0.19 * TEXT_SCALE * n_genes)
     scatter_h = 3.2
     label_h = 0.085 * TEXT_SCALE * longest_name + 0.3
@@ -150,7 +151,8 @@ def focus_plot(wcor, twas_df):
         fig = plt.figure(figsize=(fig_w, fig_h))
         ax_scatter = fig.add_axes([left / fig_w, (bottom + heat_h + gap + label_h) / fig_h, plot_w / fig_w, scatter_h / fig_h])
         make_scatter(ax_scatter, twas_df, idx=i)
-        ax_scatter.set_title(f"{pf.num_convert(i+1)} Population", fontsize=_fs(13), pad=12)
+        if n_twasz > 1:
+            ax_scatter.set_title(f"{pf.num_convert(i+1)} Population", fontsize=_fs(13), pad=12)
         fig.suptitle(f"Genomic Region: {block}", fontsize=_fs(14), y=1 - 0.3 / fig_h)
 
         if n_genes > 1:
