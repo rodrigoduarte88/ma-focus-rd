@@ -12,6 +12,7 @@ import logging
 import os
 import re
 import sys
+import traceback
 import warnings
 
 import pyfocus
@@ -799,131 +800,143 @@ def run_twas(args):
                 log.info(f"{partitions.show_nrow()} independent regions currently used after being filtered on chromosome, start, and stop.")
 
             written = False
+            failed = []
             for region in partitions:
                 chrom, start, stop = region
                 block = f"{chrom}:{int(start)}-{chrom}:{int(stop)}"
-                log.info(f"Preparing data at region {block}. Skipping if following warning occurs.")
-
-                # Decide prior prob for a gene to be causal
-                log.info(f"Deciding prior probability for a gene to be causal.")
-
-                # conver prior_prob to float if it's float
                 try:
-                    arg_prior_prob = float(args.prior_prob)
-                    if arg_prior_prob > 0 and arg_prior_prob < 1:
-                        prior_prob = arg_prior_prob
-                        log.info(f"Using fixed numeric prior probability {args.prior_prob}.")
-                    else:
-                        raise ValueError(f"Numeric prior probability {arg_prior_prob} is invalid.")
-                except ValueError:
-                    gencodeBlocks = pyfocus.GencodeBlocks(args.prior_prob)
-                    prior_prob, len_gene = gencodeBlocks.subset_by_pos(chrom, start, stop)
-                    if len_gene == 0:
-                        log.warning(f"No genes found on chromosome {chrom} between {start} and {stop}. Skipping.")
-                        continue
-                    else:
-                        log.info(f"Using gencode file prior probability {prior_prob}.")
+                    log.info(f"Preparing data at region {block}. Skipping if following warning occurs.")
 
-                # grab local GWAS data
-                local_gwas = [None] * n_pop
-                skip = False
-                ct = 0
-                for i in range(n_pop):
-                    local_gwas_tmp = gwas[i].subset_by_pos(chrom, start=start, stop=stop)
-                    # only fine-map regions that contain GWAS data
-                    if len(local_gwas_tmp) == 0:
-                        log.warning(f"No GWAS data found found at region {block} at {df_paths[i]}. Skipping.")
-                        skip = True
-                        break
+                    # Decide prior prob for a gene to be causal
+                    log.info(f"Deciding prior probability for a gene to be causal.")
 
-                    # only fine-map regions that contain GWAS signal
-                    if min(local_gwas_tmp.P) >= args.p_threshold:
-                        # The idea is for single pop, it gives warning skipping message later
-                        # For multiple pops, it gives no GWAS info here, and give warning skipping message later
-                        if n_pop != 1:
-                            log.info(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} at {df_paths[i]}.")
-                        ct += 1
-                    local_gwas[i] = local_gwas_tmp
+                    # conver prior_prob to float if it's float
+                    try:
+                        arg_prior_prob = float(args.prior_prob)
+                        if arg_prior_prob > 0 and arg_prior_prob < 1:
+                            prior_prob = arg_prior_prob
+                            log.info(f"Using fixed numeric prior probability {args.prior_prob}.")
+                        else:
+                            raise ValueError(f"Numeric prior probability {arg_prior_prob} is invalid.")
+                    except ValueError:
+                        gencodeBlocks = pyfocus.GencodeBlocks(args.prior_prob)
+                        prior_prob, len_gene = gencodeBlocks.subset_by_pos(chrom, start, stop)
+                        if len_gene == 0:
+                            log.warning(f"No genes found on chromosome {chrom} between {start} and {stop}. Skipping.")
+                            continue
+                        else:
+                            log.info(f"Using gencode file prior probability {prior_prob}.")
 
-                if skip:
-                    continue
-
-                if ct == n_pop:
-                    # Make sure no duplicated warnings for single pop
-                    if n_pop != 1:
-                        log.warning(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} for all popluations. Skipping.")
-                    else:
-                        log.warning(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} at {df_paths[0]}. Skipping.")
-                    continue
-                elif ct != 0 and bool(args.all_gwas_sig):
-                    log.warning(f"At least one popluation (n={ct} out of {n_pop}) has no GWAS SNPs with p-value < {args.p_threshold} found at region {block} while all_gwas_sig parameter is specified True. Skipping.")
-                    continue
-
-                # grab local reference genotype data
-                local_ref = [None] * n_pop
-                for i in range(n_pop):
-                    local_ref_tmp = ref[i].subset_by_pos(chrom, start=start, stop=stop)
-                    if len(local_ref_tmp) == 0:
-                        log.warning(f"No reference LD SNPs found at region {block} at {df_refs[i]}. Skipping")
-                        skip = True
-                        break
-                    local_ref[i] = local_ref_tmp
-
-                if skip:
-                    continue
-
-                # grab local SNP weights
-                with warnings.catch_warnings():
-                    warnings.simplefilter("ignore", category=sa_exc.SAWarning)
-
-                    # sqlite has a limit of at most 999 parameters for queries
-                    # just split up the query into chunks and append at the end
-                    # its going to be slower, but not much we can do
-                    LIMIT = 999
-                    snp_weights = [None] * n_pop
+                    # grab local GWAS data
+                    local_gwas = [None] * n_pop
+                    skip = False
+                    ct = 0
                     for i in range(n_pop):
-                        snp_weights_tmp = []
-                        for gwas_chunk in np.array_split(local_gwas[i], np.ceil(len(local_gwas[i]) / LIMIT)):
-                            snp_weights_tmp.append(pd.read_sql(session[i].query(Weight, Model, MolecularFeature, RefPanel)
-                                                       .filter(Weight.snp.in_(gwas_chunk.SNP.values))
-                                                       .join(Model, Model.id == Weight.model_id)
-                                                       .join(MolecularFeature, MolecularFeature.id == Model.mol_id)
-                                                       .join(RefPanel, RefPanel.id == Model.ref_id)
-                                                       .statement, con=session[i].connection()))
-
-                        snp_weights_tmp = pd.concat(snp_weights_tmp, ignore_index=True)
-                        # if there are no SNPs found in this region or none of the SNPs overlap the GWAS skip it
-                        if len(snp_weights_tmp) == 0:
-                            log.warning(f"No overlapping weights at region {block} at {df_dbs[i]}. Skipping")
+                        local_gwas_tmp = gwas[i].subset_by_pos(chrom, start=start, stop=stop)
+                        # only fine-map regions that contain GWAS data
+                        if len(local_gwas_tmp) == 0:
+                            log.warning(f"No GWAS data found found at region {block} at {df_paths[i]}. Skipping.")
                             skip = True
                             break
-                        snp_weights[i] = snp_weights_tmp
-                if skip:
-                    continue
 
-                tissue_pr_gene = True if args.tissue is not None else False
-                if args.tissue is not None:
+                        # only fine-map regions that contain GWAS signal
+                        if min(local_gwas_tmp.P) >= args.p_threshold:
+                            # The idea is for single pop, it gives warning skipping message later
+                            # For multiple pops, it gives no GWAS info here, and give warning skipping message later
+                            if n_pop != 1:
+                                log.info(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} at {df_paths[i]}.")
+                            ct += 1
+                        local_gwas[i] = local_gwas_tmp
+
+                    if skip:
+                        continue
+
+                    if ct == n_pop:
+                        # Make sure no duplicated warnings for single pop
+                        if n_pop != 1:
+                            log.warning(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} for all popluations. Skipping.")
+                        else:
+                            log.warning(f"No GWAS SNPs with p-value < {args.p_threshold} found at region {block} at {df_paths[0]}. Skipping.")
+                        continue
+                    elif ct != 0 and bool(args.all_gwas_sig):
+                        log.warning(f"At least one popluation (n={ct} out of {n_pop}) has no GWAS SNPs with p-value < {args.p_threshold} found at region {block} while all_gwas_sig parameter is specified True. Skipping.")
+                        continue
+
+                    # grab local reference genotype data
+                    local_ref = [None] * n_pop
                     for i in range(n_pop):
-                        log.info(f"Prioritizing genes by {args.tissue} tissue then on predictive performance at region {local_ref[i]} of {df_refs[i]}.")
-                        snp_weights[i] = get_tissue_prioritized_genes(snp_weights[i], args.tissue, session[i],
-                                                               metric="cv.R2", strict=args.strict_tissue)
+                        local_ref_tmp = ref[i].subset_by_pos(chrom, start=start, stop=stop)
+                        if len(local_ref_tmp) == 0:
+                            log.warning(f"No reference LD SNPs found at region {block} at {df_refs[i]}. Skipping")
+                            skip = True
+                            break
+                        local_ref[i] = local_ref_tmp
 
-                # fine-map, my dudes
-                result = pyfocus.fine_map(local_gwas, snp_weights, local_ref, block, intercept=args.intercept,
-                                          max_genes=args.max_genes, ridge=args.ridge_term, prior_prob=prior_prob,
-                                          credible_level=args.credible_level, plot=args.plot, min_r2pred=args.min_r2pred,
-                                          max_impute=args.max_impute, tissue_pr_gene = tissue_pr_gene, trait = args.trait)
+                    if skip:
+                        continue
 
-                # fine-map can break and return early if there are issues so check for non-None result
-                if result is not None:
-                    if args.plot:
-                        result, plots = result
+                    # grab local SNP weights
+                    with warnings.catch_warnings():
+                        warnings.simplefilter("ignore", category=sa_exc.SAWarning)
+
+                        # sqlite has a limit of at most 999 parameters for queries
+                        # just split up the query into chunks and append at the end
+                        # its going to be slower, but not much we can do
+                        LIMIT = 999
+                        snp_weights = [None] * n_pop
                         for i in range(n_pop):
-                            for j, plot in enumerate(plots[i]):
-                                fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.png"
-                                plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", facecolor="white")
-                    pyfocus.write_output(result, output, append=written)
-                    written = True
+                            snp_weights_tmp = []
+                            for gwas_chunk in np.array_split(local_gwas[i], np.ceil(len(local_gwas[i]) / LIMIT)):
+                                snp_weights_tmp.append(pd.read_sql(session[i].query(Weight, Model, MolecularFeature, RefPanel)
+                                                           .filter(Weight.snp.in_(gwas_chunk.SNP.values))
+                                                           .join(Model, Model.id == Weight.model_id)
+                                                           .join(MolecularFeature, MolecularFeature.id == Model.mol_id)
+                                                           .join(RefPanel, RefPanel.id == Model.ref_id)
+                                                           .statement, con=session[i].connection()))
+
+                            snp_weights_tmp = pd.concat(snp_weights_tmp, ignore_index=True)
+                            # if there are no SNPs found in this region or none of the SNPs overlap the GWAS skip it
+                            if len(snp_weights_tmp) == 0:
+                                log.warning(f"No overlapping weights at region {block} at {df_dbs[i]}. Skipping")
+                                skip = True
+                                break
+                            snp_weights[i] = snp_weights_tmp
+                    if skip:
+                        continue
+
+                    tissue_pr_gene = True if args.tissue is not None else False
+                    if args.tissue is not None:
+                        for i in range(n_pop):
+                            log.info(f"Prioritizing genes by {args.tissue} tissue then on predictive performance at region {local_ref[i]} of {df_refs[i]}.")
+                            snp_weights[i] = get_tissue_prioritized_genes(snp_weights[i], args.tissue, session[i],
+                                                                   metric="cv.R2", strict=args.strict_tissue)
+
+                    # fine-map, my dudes
+                    result = pyfocus.fine_map(local_gwas, snp_weights, local_ref, block, intercept=args.intercept,
+                                              max_genes=args.max_genes, ridge=args.ridge_term, prior_prob=prior_prob,
+                                              credible_level=args.credible_level, plot=args.plot, min_r2pred=args.min_r2pred,
+                                              max_impute=args.max_impute, tissue_pr_gene = tissue_pr_gene, trait = args.trait)
+
+                    # fine-map can break and return early if there are issues so check for non-None result
+                    if result is not None:
+                        if args.plot:
+                            result, plots = result
+                        # write the results first, so a problem saving a plot cannot lose them
+                        pyfocus.write_output(result, output, append=written)
+                        written = True
+                        if args.plot:
+                            for i in range(n_pop):
+                                for j, plot in enumerate(plots[i]):
+                                    fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.png"
+                                    plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", facecolor="white")
+                except Exception as err:
+                    # one failing region is logged and skipped; the rest of the chromosome still runs
+                    failed.append(block)
+                    log.error(f"Region {block} failed and was skipped: {err}")
+                    log.debug(traceback.format_exc())
+
+            if failed:
+                log.error(f"{len(failed)} region(s) failed and were skipped: {', '.join(failed)}")
 
     except Exception as err:
         log.error(err)

@@ -723,7 +723,12 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     log.info(f"Completed fine-mapping at region {block}.")
     if plot:
         log.info(f"Creating FOCUS plots at region {block}.")
-        plot_arr = pf.focus_plot(wcor, df)
+        try:
+            plot_arr = pf.focus_plot(wcor, df)
+        except Exception as err:
+            # a plotting problem costs the plot, not the region's results
+            log.warning(f"Could not create the FOCUS plot at region {block}: {err}")
+            plot_arr = [[] for _ in range(n_pop)]
 
         # sort here and create credible set
         df = add_credible_set(df, credible_set=credible_level)
