@@ -1,0 +1,19 @@
+# Environment for ma-focus-rd (github.com/rodrigoduarte88/ma-focus-rd)
+name: ma-focus-rd
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.8
+  - numpy=1.22          # >= 1.21 so current Pillow (needed by matplotlib) imports; the fork works on any numpy
+  - pandas=1.3.5        # version FOCUS originally ran with
+  - sqlalchemy=1.3.24   # FOCUS's database code does not work with SQLAlchemy 2
+  - scipy
+  - matplotlib
+  - pandas-plink        # reads the LD reference (plink files)
+  - r-base              # R, used by rpy2 to read the FUSION .RDat weights
+  - rpy2
+  - git
+  - pip
+  - pip:
+      - mygene==3.2.2   # only used when importing without --no-query
