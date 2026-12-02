@@ -70,10 +70,7 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
 Example plot, made from mock data with `--plot-highlight skin`:
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/example_plot_dark.png">
-  <img alt="Example plot made from mock data" src="docs/example_plot.png">
-</picture>
+![Example plot made from mock data](docs/example_plot.png)
 
 On the left, each model in the region is drawn with its TWAS -log10(p), its PIP (dot size and colour) and a numbered tile for its tissue. Underneath is the correlation of predicted expression between models. On the right, the same PIPs are arranged by tissue, with each gene's PIP across all its tissues at the bottom. GENE3's PIP is split between its skin (0.68) and whole-blood (0.31) models, while its gene PIP is about 1.
 
