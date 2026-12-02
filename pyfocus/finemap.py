@@ -28,6 +28,25 @@ def num_convert(i):
 
     return nth[i]
 
+def gene_keys(meta):
+    """
+    One key per gene for the gene PIP: the Ensembl ID, or the ID plus the gene name for an ID that two models share
+    within one panel (two different genes given one ID, possible when IDs were looked up with mygene).
+
+    :param meta: pandas.DataFrame with ens_gene_id and, when available, mol_name, tissue and ref_name
+    :return: numpy.ndarray of str, one key per row
+    """
+    ids = meta["ens_gene_id"].astype(str).values
+    panel_cols = [c for c in ("tissue", "ref_name") if c in meta.columns]
+    if not panel_cols or "mol_name" not in meta.columns:
+        return ids
+    shared = set(ids[meta.duplicated(["ens_gene_id"] + panel_cols, keep=False).values])
+    if shared:
+        logging.getLogger(pf.LOG).warning(f"Ensembl ID(s) {', '.join(sorted(shared)[:5])} have more than one model in the "
+                                          "same panel; their gene PIPs are kept apart by gene name")
+    return np.array([f"{i}|{n}" if i in shared else i for i, n in zip(ids, meta["mol_name"].astype(str).values)])
+
+
 def rearrange_columns(df, prior_prob, trait):
     """
     Re-arrange FOCUS output table columns for better user experience.
@@ -124,7 +143,11 @@ def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "t
     join_col = list(join_col)
     pick_col = join_col + ["inference", "cv.R2", "cv.R2.pval", "inter_z", "twas_z", "pips", "gene_pip"]
     for i in range(n_pop):
-        df_tmp = pd.merge(meta_data[i], attr[i], left_on="model_id", right_index=True)
+        # left join: a model without stored attributes stays in the table (with NA), in line with the correlation matrix
+        df_tmp = pd.merge(meta_data[i], attr[i], how="left", left_on="model_id", right_index=True)
+        for col in ("cv.R2", "cv.R2.pval"):
+            if col not in df_tmp.columns:
+                df_tmp[col] = np.nan
         if i != 0:
             tissue_i = df_tmp["tissue"].values
             df_tmp = df_tmp[pick_col].copy()
@@ -565,7 +588,7 @@ def calculate_pips(meta_data, wmat, ldmat, max_genes, prior_prob, intercept):
     k = m if max_genes > m else max_genes
     # gene PIP: posterior that at least one of a gene's models (e.g. one per tissue) is causal.
     # Rows are in the same gene order in every population, so the first population's IDs serve for all.
-    gene_code = pd.factorize(meta_data[0]["ens_gene_id"].values)[0]
+    gene_code = pd.factorize(gene_keys(meta_data[0]))[0]
     n_gene = int(gene_code.max()) + 1 if m > 0 else 0
     # we want to do n_pop + 1 fine mapping, single ancestry, and then multi-ancestry
     for i in range(1 if n_pop == 1 else n_pop+1):
@@ -752,10 +775,10 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     if plot:
         log.info(f"Creating FOCUS plots at region {block}.")
         try:
-            # tissues in database order, so each tissue keeps the same number in every plot
+            # panels (tissue, reference panel name) in database order, so each keeps the same number in every plot
             db0 = pf.get_session(idx=0)
-            panels = pd.read_sql(db0.query(pf.RefPanel).statement, con=db0.connection())
-            tissue_order = panels.sort_values("id")["tissue"].drop_duplicates().tolist()
+            panels = pd.read_sql(db0.query(pf.RefPanel).statement, con=db0.connection()).sort_values("id")
+            tissue_order = list(dict.fromkeys(zip(panels["tissue"].astype(str), panels["ref_name"].astype(str))))
             plot_arr = pf.focus_plot(wcor, df, tissue_order=tissue_order, highlight=plot_highlight, build=genome_build)
         except Exception as err:
             # a plotting problem costs the plot, not the region's results

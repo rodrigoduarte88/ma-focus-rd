@@ -18,7 +18,7 @@ from matplotlib.lines import Line2D
 from matplotlib.patches import FancyBboxPatch, Polygon
 from matplotlib.textpath import TextToPath
 
-__all__ = ["focus_plot"]
+__all__ = ["focus_plot", "plot_style"]
 
 # Size settings. Text is TEXT_SCALE x matplotlib's default sizes; dots are DOT_SCALE x the diameters the
 # original FOCUS legend used. Change these two numbers to rescale every FOCUS plot.
@@ -41,6 +41,7 @@ TILE_OTHER = "#e3e3e3"
 MAX_TISSUE_ROWS = 12
 
 _font = None
+_rc = None
 
 
 def _fs(size):
@@ -48,15 +49,16 @@ def _fs(size):
     return size * TEXT_SCALE
 
 
-def _set_font():
+def _plot_rc():
     """
-    Use Arial (or the closest font available) for all plot text, including the axis-label maths. Runs once.
+    Matplotlib settings for FOCUS plots: Arial (or the closest font available) for all text, including the
+    axis-label maths. Worked out once; applied only inside plot_style(), so other plots keep their own settings.
 
-    :return: str name of the font family in use
+    :return: dict of rcParams
     """
-    global _font
-    if _font is not None:
-        return _font
+    global _font, _rc
+    if _rc is not None:
+        return _rc
 
     # fonts installed into the conda env (e.g. mamba install -c conda-forge mscorefonts) are not always on
     # matplotlib's search path, so register any Arial files found there
@@ -74,16 +76,50 @@ def _set_font():
         logging.getLogger(pf.LOG).warning(f"Arial not found; FOCUS plots use {_font}. "
                                           "To use Arial: mamba install -c conda-forge mscorefonts")
 
-    mpl.rcParams["font.family"] = "sans-serif"
-    mpl.rcParams["font.sans-serif"] = [_font, "DejaVu Sans"]
+    # font names rather than 'sans-serif', so text keeps the font even if drawn again outside plot_style()
+    rc = {"font.family": [_font, "DejaVu Sans"], "font.sans-serif": [_font, "DejaVu Sans"]}
     if _font == "DejaVu Sans":
-        mpl.rcParams["mathtext.fontset"] = "dejavusans"
+        rc["mathtext.fontset"] = "dejavusans"
     else:
-        mpl.rcParams["mathtext.fontset"] = "custom"
-        mpl.rcParams["mathtext.rm"] = _font
-        mpl.rcParams["mathtext.it"] = f"{_font}:italic"
-        mpl.rcParams["mathtext.bf"] = f"{_font}:bold"
-    return _font
+        rc.update({"mathtext.fontset": "custom", "mathtext.rm": _font, "mathtext.it": f"{_font}:italic",
+                   "mathtext.bf": f"{_font}:bold"})
+    _rc = rc
+    return _rc
+
+
+def plot_style():
+    """
+    Context manager with the FOCUS plot fonts. focus_plot builds its figures inside it; save them inside it too
+    (as the focus command does) so the axis-label maths also stays in the plot font.
+
+    :return: context manager (matplotlib.rc_context)
+    """
+    return mpl.rc_context(_plot_rc())
+
+
+def _gene_keys(df):
+    """
+    One key per gene for grouping models: the Ensembl ID, or the ID plus the gene name for an ID that two models
+    share within one panel (two different genes given one ID, possible when IDs were looked up with mygene).
+
+    :param df: pandas.DataFrame with ens_gene_id and, when available, mol_name, tissue and ref_name
+    :return: numpy.ndarray of str, one key per row
+    """
+    ids = df["ens_gene_id"].astype(str).values
+    panel_cols = [c for c in ("tissue", "ref_name") if c in df.columns]
+    if not panel_cols or "mol_name" not in df.columns:
+        return ids
+    shared = set(ids[df.duplicated(["ens_gene_id"] + panel_cols, keep=False).values])
+    return np.array([f"{i}|{n}" if i in shared else i for i, n in zip(ids, df["mol_name"].astype(str).values)])
+
+
+def _panel_names(pairs):
+    """
+    (tissue, ref_name) pairs -> panel name: the tissue, with the reference panel name added only when two panels
+    share a tissue name (e.g. two whole-blood studies in one database).
+    """
+    shared = {t for t, _ in pairs if len({r for u, r in pairs if u == t}) > 1}
+    return {(t, r): f"{t} ({r})" if t in shared else t for t, r in pairs}
 
 
 def _pip_style(pip):
@@ -166,12 +202,12 @@ def make_scatter(ax, twas_df, idx=0):
 
 def tissue_strip(ax, twas_df, number, color, width_in, height_in):
     """
-    One numbered tile per model, under its dot, showing the model's tissue; gene names below the tiles.
+    One numbered tile per model, under its dot, showing the model's panel (tissue); gene names below the tiles.
 
     :param ax: matplotlib Axes spanning the same x-range as the scatter
-    :param twas_df: pandas.DataFrame of models in plotting order
-    :param number: dict tissue -> tissue number
-    :param color: dict tissue -> tile colour
+    :param twas_df: pandas.DataFrame of models in plotting order, with a _panel column
+    :param number: dict panel -> panel number
+    :param color: dict panel -> tile colour
     :param width_in: float width of the axes in inches
     :param height_in: float height of the axes in inches
 
@@ -182,8 +218,8 @@ def tissue_strip(ax, twas_df, number, color, width_in, height_in):
     ax.set_ylim(0, 1)
     x_per_in, y_per_in = n_rows / width_in, 1 / height_in
     w, h = min(0.85, 0.19 * x_per_in), 0.22 * y_per_in  # tile about 0.19 x 0.22 inches
-    for x, tissue in enumerate(twas_df["tissue"].astype(str).values):
-        _tile(ax, x, 0.5, w, h, number[tissue], color[tissue], y_per_in / x_per_in)
+    for x, panel in enumerate(twas_df["_panel"].values):
+        _tile(ax, x, 0.5, w, h, number[panel], color[panel], y_per_in / x_per_in)
 
     ax.set_xticks(np.arange(n_rows))
     ax.set_xticklabels([str(g) for g in twas_df["mol_name"].values], rotation="vertical", fontsize=_fs(10))
@@ -198,24 +234,24 @@ def tissue_strip(ax, twas_df, number, color, width_in, height_in):
 
 def tissue_grid(ax, ax_key, ax_names, twas_df, idx, rows, number, color, key_w, height_in):
     """
-    PIP of every model, one row per tissue and one column per gene, plus the gene PIP (any tissue) underneath.
+    PIP of every model, one row per panel (tissue) and one column per gene, plus the gene PIP (any tissue) underneath.
 
     :param ax: matplotlib Axes for the grid
     :param ax_key: matplotlib Axes to the left of the grid for the tissue names and tiles (x-axis in inches)
     :param ax_names: matplotlib Axes under the grid for the gene names
-    :param twas_df: pandas.DataFrame of models in plotting order
+    :param twas_df: pandas.DataFrame of models in plotting order, with _panel and _gene columns
     :param idx: int indicator for the number of population (first plot is 0)
-    :param rows: list of tissues to show, top to bottom
-    :param number: dict tissue -> tissue number
-    :param color: dict tissue -> tile colour
+    :param rows: list of panels to show, top to bottom
+    :param number: dict panel -> panel number
+    :param color: dict panel -> tile colour
     :param key_w: float width of ax_key in inches
     :param height_in: float height of the grid in inches
 
     :return: None
     """
     pop = f"pop{idx + 1}"
-    first = twas_df.drop_duplicates("ens_gene_id")
-    column = {g: k for k, g in enumerate(first["ens_gene_id"].astype(str).values)}
+    first = twas_df.drop_duplicates("_gene")
+    column = {g: k for k, g in enumerate(first["_gene"].values)}
     n_genes = len(column)
     row_y = {t: len(rows) - 1 - k for k, t in enumerate(rows)}
     has_gene_pip = f"gene_pip_{pop}" in twas_df.columns
@@ -224,14 +260,14 @@ def tissue_grid(ax, ax_key, ax_names, twas_df, idx, rows, number, color, key_w, 
 
     for y in list(row_y.values()) + ([y_gene] if has_gene_pip else []):
         ax.axhline(y, color="#ececec", lw=0.8, zorder=0)
-    for tissue, gene, pip in zip(twas_df["tissue"].astype(str).values, twas_df["ens_gene_id"].astype(str).values,
-                                 twas_df[f"pips_{pop}"].values.astype(float)):
-        if tissue in row_y:
+    for panel, gene, pip in zip(twas_df["_panel"].values, twas_df["_gene"].values,
+                                twas_df[f"pips_{pop}"].values.astype(float)):
+        if panel in row_y:
             s, c = _pip_style(pip)
-            ax.scatter(column[gene], row_y[tissue], s=s, c=c, edgecolors="black", linewidths=0.6, zorder=3)
+            ax.scatter(column[gene], row_y[panel], s=s, c=c, edgecolors="black", linewidths=0.6, zorder=3)
     if has_gene_pip:
         ax.axhline(-0.75, color="#9a9a9a", lw=0.8, zorder=0)
-        for gene, pip in zip(first["ens_gene_id"].astype(str).values, first[f"gene_pip_{pop}"].values.astype(float)):
+        for gene, pip in zip(first["_gene"].values, first[f"gene_pip_{pop}"].values.astype(float)):
             s, c = _pip_style(pip)
             ax.scatter(column[gene], y_gene, s=s, c=c, edgecolors="black", linewidths=0.6, zorder=3)
 
@@ -247,9 +283,9 @@ def tissue_grid(ax, ax_key, ax_names, twas_df, idx, rows, number, color, key_w, 
     ax_key.set_xlim(0, key_w)
     ax_key.set_ylim(*ylim)
     y_per_in = (ylim[1] - ylim[0]) / height_in
-    for tissue, y in row_y.items():
-        _tile(ax_key, key_w - 0.25, y, 0.19, 0.22 * y_per_in, number[tissue], color[tissue], y_per_in)
-        ax_key.text(key_w - 0.45, y, _tissue_label(tissue), ha="right", va="center", fontsize=_fs(10))
+    for panel, y in row_y.items():
+        _tile(ax_key, key_w - 0.25, y, 0.19, 0.22 * y_per_in, number[panel], color[panel], y_per_in)
+        ax_key.text(key_w - 0.45, y, _tissue_label(panel), ha="right", va="center", fontsize=_fs(10))
     if has_gene_pip:
         ax_key.text(key_w - 0.45, y_gene, "Gene (any tissue)", ha="right", va="center", fontsize=_fs(10),
                     fontweight="bold")
@@ -315,29 +351,50 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None, build=None):
 
     :param wcor: list (one per population) of numpy.ndarray correlation matrices of predicted expression
     :param twas_df: pandas.DataFrame containing at least zscores, PIPs, tissues and gene-names
-    :param tissue_order: list of tissues in database order, which sets each tissue's number (default: alphabetical)
+    :param tissue_order: list of (tissue, ref_name) panels, or of tissue names, in database order, which sets each
+        panel's number (default: alphabetical)
     :param highlight: str or None; tissues whose name contains it (case-insensitive) get orange tiles
     :param build: str or None genome build of the region coordinates (e.g. 'GRCh37'), shown in the title
 
     :return: list (one per population) of lists holding the matplotlib.figure.Figure
     """
-    _set_font()
+    # the plot fonts apply while the figures are built, not to the rest of the session
+    with plot_style():
+        return _build_plots(wcor, twas_df, tissue_order, highlight, build)
 
+
+def _build_plots(wcor, twas_df, tissue_order, highlight, build):
+    """focus_plot's figures; see focus_plot for the parameters."""
     # filter out the null model
     twas_df = twas_df[twas_df["ens_gene_id"] != "NULL.MODEL"].copy()
     block = twas_df.iloc[0]["block"]
     n_twasz = np.sum(twas_df.columns.str.contains("twas_z"))
     n_models = len(twas_df.index)
-    n_genes = twas_df["ens_gene_id"].nunique()
+    twas_df["_gene"] = _gene_keys(twas_df)
+    n_genes = twas_df["_gene"].nunique()
 
-    # tissue numbers follow the database order, so a number means the same tissue in every plot
-    tissues_here = list(dict.fromkeys(twas_df["tissue"].astype(str).values))
-    order = [str(t) for t in (tissue_order if tissue_order is not None else sorted(tissues_here))]
-    order += [t for t in tissues_here if t not in order]
-    number = {t: k + 1 for k, t in enumerate(order)}
-    rows = order if len(order) <= MAX_TISSUE_ROWS else [t for t in order if t in tissues_here]
+    # panel numbers follow the database order, so a number means the same panel in every plot
+    tissues = twas_df["tissue"].astype(str).values
+    refs = twas_df["ref_name"].astype(str).values if "ref_name" in twas_df.columns else np.full(n_models, "")
+    pairs_here = list(dict.fromkeys(zip(tissues, refs)))
+    if tissue_order is None:
+        db_pairs = sorted(pairs_here)
+    else:
+        db_pairs = []
+        for item in tissue_order:
+            if isinstance(item, (tuple, list)):
+                db_pairs.append((str(item[0]), str(item[1])))
+            else:  # a tissue name alone stands for every panel of that tissue
+                db_pairs += [p for p in pairs_here if p[0] == str(item)] or [(str(item), "")]
+    db_pairs = list(dict.fromkeys(db_pairs + pairs_here))
+    panel_of = _panel_names(db_pairs)
+    twas_df["_panel"] = [panel_of[p] for p in zip(tissues, refs)]
+    order = [panel_of[p] for p in db_pairs]
+    number = {name: k + 1 for k, name in enumerate(order)}
+    panels_here = set(twas_df["_panel"])
+    rows = order if len(order) <= MAX_TISSUE_ROWS else [name for name in order if name in panels_here]
     match = str(highlight).lower() if highlight else None
-    color = {t: TILE_HIGHLIGHT if match and match in t.lower() else TILE_OTHER for t in order}
+    color = {panel_of[p]: TILE_HIGHLIGHT if match and match in p[0].lower() else TILE_OTHER for p in db_pairs}
 
     # layout in inches: left, the models (one column each, so names never overlap) over the triangle; right, the
     # PIP-by-tissue panel level with the scatter; the shared PIP legend on the far right

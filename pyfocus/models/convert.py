@@ -66,6 +66,23 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
     res_map = defaultdict(list)
     HAS_TYPE = "TYPE" in fusion_db.columns
     if no_query:
+        # every row needs a value in every column (NA for a missing one): runs of spaces or tabs count as one
+        # separator, so an empty field would shift the columns after it
+        import gzip
+        opener = gzip.open if str(path).endswith(".gz") else open
+        with opener(path, "rt") as fh:
+            n_col = len(fh.readline().split())
+            bad = []
+            for n, line in enumerate(fh, start=2):
+                if not line.strip():
+                    continue
+                pieces = [field.split() for field in line.strip().split("\t")]
+                if any(len(p) == 0 for p in pieces) or sum(len(p) for p in pieces) != n_col:
+                    bad.append(n)
+        if bad:
+            raise ValueError(f"--no-query: {len(bad)} line(s) in {path} have an empty or missing field "
+                             f"(e.g. line {', '.join(map(str, bad[:5]))}); write NA for a missing value")
+
         # gene IDs come from the .pos file, so they must be present and unique
         missing = [c for c in ["ENSG", "GENE"] if c not in fusion_db.columns]
         if missing:

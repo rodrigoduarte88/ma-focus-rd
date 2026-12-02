@@ -943,7 +943,9 @@ def run_twas(args):
                                 for j, plot in enumerate(plots[i]):
                                     fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.png"
                                     try:
-                                        plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
+                                        # saved with the plot fonts, which apply only inside plot_style()
+                                        with pyfocus.plot_style():
+                                            plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
                                     except Exception as err:
                                         # the results are already written; only this plot is lost
                                         log.warning(f"Could not save the plot {fig_name}: {err}")

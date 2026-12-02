@@ -5,7 +5,7 @@ from .io import *
 from .util import *
 from .viz import *
 
-__version__ = "0.803"
+__version__ = "0.803+rd1"
 
 VERSION = __version__
 LOG = "MAIN"
