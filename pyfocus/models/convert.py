@@ -125,8 +125,9 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
                                                                         }
 
     count = 0
+    n_models = len(fusion_db)
     log.info("Starting individual model conversion")
-    
+
     # check whether fusion_db has column DIR
     DIR_IN_HEADER = "DIR" in fusion_db.columns
 
@@ -320,6 +321,8 @@ def import_fusion(path, name, tissue, assay, use_ens_id, from_gencode, rsid_tabl
             session.rollback()
             raise Exception("Failed committing to db")
         count += 1
+        # one line per model, so the import's progress can be followed on screen and in the log
+        log.info(f"Added {count} of {n_models}: {g_name} ({gene_info['geneid']})")
         if count % COUNT == 0:
             log.info(f"Committed {COUNT} models to db")
 
