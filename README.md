@@ -5,6 +5,9 @@ A fork of [MA-FOCUS](https://github.com/mancusolab/ma-focus) with a few changes 
 
 FOCUS and MA-FOCUS were developed by the [Mancuso Lab](https://www.mancusolab.com/) and colleagues. This fork builds on their work. For how the methods work, their inputs and options, example data and prebuilt weight databases, please see the [original repository](https://github.com/mancusolab/ma-focus) and its [wiki](https://github.com/mancusolab/ma-focus/wiki).
 
+> [!WARNING]
+> This fork is under development and may contain errors. Please check results carefully before relying on them, and report any problems here.
+
   [**Acknowledgements**](#acknowledgements)
   | [**Citation**](#citation)
   | [**What this fork changes**](#what-this-fork-changes)
@@ -37,12 +40,12 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 - Two models with the same Ensembl ID, tissue and method (for example, two genes that mygene mapped to the same ID) are kept apart. Previously, models were grouped by Ensembl ID, tissue, method and panel, so the weights of such models were combined into one, which could stop the region with `index N is out of bounds`.
 - New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, the output had a PIP for each model but none for the gene as a whole. Without `--tissue`, a gene with models in three tissues got three rows with three separate PIPs. With `--tissue`, only one model per gene was kept. Model PIPs, the null PIP and credible sets are unchanged.
 - A region that fails is logged and skipped, and failed regions are listed at the end. Previously, the first failure ended the rest of the chromosome.
-- With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`. Previously, models were also matched on their model number, which each database assigns separately, so a gene matched only if it happened to have the same number in every database.
+- With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`. Previously, models were also matched on their model number, which each database assigns separately, so a gene matched only if it happened to have the same number in every database. With `--tissue`, each population picks its own model for a gene, possibly from a different tissue: the first population's tissue is in `tissue` and the others' in `tissue_pop2`, `tissue_pop3` and so on.
 
 **Importing weights**
 - `focus import --no-query` takes each model's Ensembl ID, gene name and (optionally) gene type from `ENSG`, `GENE` and `TYPE` columns in the FUSION `.pos` file, and needs no network access. Previously, every gene was looked up online with mygene, where aliases could give two genes the same Ensembl ID (SRA1, for example, was matched to CYFIP1's ID) and results depended on the current state of the mygene database.
 
-  A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs):
+  A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs; `NA` for a missing value):
 
   ``` text
   PANEL    WGT                             ID     CHR  P0        P1        N    ENSG             GENE   TYPE
@@ -53,7 +56,8 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
   - `WGT`, `ID`, `CHR`, `P0` and `P1` are the usual FUSION columns; `PANEL` and `N` are not used. `WGT` paths are relative to the folder that holds the `.pos` file.
   - `ENSG` is required, and each Ensembl ID may appear only once per file.
-  - `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is empty, the Ensembl ID is used.
+  - `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is `NA`, the Ensembl ID is used.
+  - Write `NA` rather than leaving a field empty. Runs of spaces or tabs count as one separator, so an empty field would shift the columns after it.
   - `TYPE` is optional (for example `protein_coding`).
 
   ``` bash
