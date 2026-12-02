@@ -324,7 +324,7 @@ def heatmap(ax, cax, wcor):
             values.append(wcor[i, j])
 
     norm = mpl.colors.Normalize(vmin=-1, vmax=1)
-    # edges in the cell colour close the hairline gaps that show through on a transparent background
+    # edges in the cell colour close the hairline gaps that can show between cells
     collection = PatchCollection(cells, cmap="RdBu_r", norm=norm, edgecolor="face", linewidth=0.3)
     collection.set_array(np.array(values))
     # very large regions: draw the triangle as an image to keep the plot quick to render

@@ -945,7 +945,7 @@ def run_twas(args):
                                     try:
                                         # saved with the plot fonts, which apply only inside plot_style()
                                         with pyfocus.plot_style():
-                                            plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
+                                            plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", facecolor="white")
                                     except Exception as err:
                                         # the results are already written; only this plot is lost
                                         log.warning(f"Could not save the plot {fig_name}: {err}")
