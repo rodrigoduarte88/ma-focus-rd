@@ -64,13 +64,16 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
 **Plots**
 - The y-axis shows -log10(p). Previously, it showed the natural log labelled as -log10(p), which overstated significance about 2.3-fold.
-- One 300 dpi PNG per region, with a numbered tile under each model for its tissue and a "PIP by tissue" panel alongside, with gene PIPs underneath. Previously, the scatter plot, the correlation heatmap and its colour bar were drawn as three separate figures, turned into pixel images, stacked, and saved as a picture inside a PDF. The x-axis showed only gene names, so a gene with models in several tissues appeared several times with no tissue shown.
+- One 300 dpi PNG per region with a transparent background, a numbered tile under each model for its tissue, and a "PIP by tissue" panel alongside, with gene PIPs underneath. The title gives the genome build (hg19 or hg38) when the regions come from `--locations 37:...` or `38:...`. Previously, the scatter plot, the correlation heatmap and its colour bar were drawn as three separate figures, turned into pixel images, stacked, and saved as a picture inside a PDF. The x-axis showed only gene names, so a gene with models in several tissues appeared several times with no tissue shown.
 - `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results. It is new, to make a tissue of interest easy to spot among many.
 - Text in Arial when available. opencv and seaborn are no longer needed. Previously, the plots used matplotlib's default font, seaborn drew the heatmap, and opencv rotated it into a triangle and padded the colour bar.
 
 Example plot, made from mock data with `--plot-highlight skin`:
 
-![Example plot made from mock data](docs/example_plot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/example_plot_dark.png">
+  <img alt="Example plot made from mock data" src="docs/example_plot.png">
+</picture>
 
 On the left, each model in the region is drawn with its TWAS -log10(p), its PIP (dot size and colour) and a numbered tile for its tissue. Underneath is the correlation of predicted expression between models. On the right, the same PIPs are arranged by tissue, with each gene's PIP across all its tissues at the bottom. GENE3's PIP is split between its skin (0.68) and whole-blood (0.31) models, while its gene PIP is about 1.
 
