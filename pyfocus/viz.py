@@ -317,7 +317,7 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None, build=None):
     :param twas_df: pandas.DataFrame containing at least zscores, PIPs, tissues and gene-names
     :param tissue_order: list of tissues in database order, which sets each tissue's number (default: alphabetical)
     :param highlight: str or None; tissues whose name contains it (case-insensitive) get orange tiles
-    :param build: str or None genome build of the region coordinates (e.g. 'hg19'), shown in the title
+    :param build: str or None genome build of the region coordinates (e.g. 'GRCh37'), shown in the title
 
     :return: list (one per population) of lists holding the matplotlib.figure.Figure
     """

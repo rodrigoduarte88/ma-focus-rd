@@ -636,7 +636,7 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     :param max_impute: maximum fraction of SNPs allowed to be missing per gene, and will be imputed using LD (default = 0.5)
     :param tissue_pr_gene: boolean variable to indicate whether genes are prioritized by tissues.
     :param plot_highlight: str or None tissue to highlight in the plots (case-insensitive substring); plotting only
-    :param genome_build: str or None genome build of the regions (e.g. 'hg19'), shown in the plot titles
+    :param genome_build: str or None genome build of the regions (e.g. 'GRCh37'), shown in the plot titles
 
     :return: pandas.DataFrame containing the TWAS statistics and fine-mapping results if plot=False.
         (pandas.DataFrame, list of plot-objects) if plot=True
