@@ -43,11 +43,35 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 - `focus import --no-query` takes each model's Ensembl ID, gene name and (optionally) gene type from `ENSG`, `GENE` and `TYPE` columns in the FUSION `.pos` file, instead of looking genes up with mygene, where aliases can give two genes the same Ensembl ID. It needs no network access.
 - When only the top1 model is usable, the import now stores that model's cross-validation p-value.
 
+A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs):
+
+``` text
+PANEL    WGT                             ID     CHR  P0        P1        N    ENSG             GENE   TYPE
+TissueA  TissueA/TissueA.GENE1.wgt.RDat  GENE1  3    45100000  45120000  250  ENSG00000000001  GENE1  protein_coding
+TissueA  TissueA/TissueA.GENE2.wgt.RDat  GENE2  3    45300000  45340000  250  ENSG00000000002  GENE2  lncRNA
+TissueA  TissueA/TissueA.OLD3.wgt.RDat   OLD3   3    45600000  45610000  250  ENSG00000000003  GENE3  protein_coding
+```
+
+- `WGT`, `ID`, `CHR`, `P0` and `P1` are the usual FUSION columns; `PANEL` and `N` are not used. `WGT` paths are relative to the folder that holds the `.pos` file.
+- `ENSG` is required, and each Ensembl ID may appear only once per file.
+- `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is empty, the Ensembl ID is used.
+- `TYPE` is optional (for example `protein_coding`).
+
+``` bash
+focus import TissueA.pos fusion --no-query --tissue TissueA --name MyPanel --output my_weights
+```
+
 **Plots**
 - The y-axis shows -log10(p). It previously showed the natural log labelled as -log10(p).
 - One 300 dpi PNG per region (previously PDF). Each model has a numbered tile for its tissue, and a "PIP by tissue" panel alongside shows gene PIPs underneath.
 - `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results.
 - Text in Arial when available. opencv and seaborn are no longer needed.
+
+Example plot, made from mock data with `--plot-highlight skin`:
+
+![Example plot made from mock data](docs/example_plot.png)
+
+On the left, each model in the region is drawn with its TWAS -log10(p), its PIP (dot size and colour) and a numbered tile for its tissue. Underneath is the correlation of predicted expression between models. On the right, the same PIPs are arranged by tissue, with each gene's PIP across all its tissues at the bottom. GENE3's PIP is split between its skin (0.68) and whole-blood (0.31) models, while its gene PIP is about 1.
 
 **Compatibility**
 - Works with numpy 1.24 and later.
