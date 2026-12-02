@@ -34,38 +34,39 @@ and the original software: https://github.com/mancusolab/ma-focus
 Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit `f3a38fd`. It still reports version 0.803. Every change is listed in the [comparison with the original code](https://github.com/rodrigoduarte88/ma-focus-rd/compare/master...hair-follicle).
 
 **Fine-mapping**
-- One database can hold several tissues: each model (one gene in one tissue) stays separate. Previously, two models of the same gene could be pooled, or stop the region with `index N is out of bounds`.
-- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, a gene with models in several tissues got only one PIP per tissue. Those models share the same signal, so each PIP is lower than the probability that the gene itself is causal, and adding them up can give more than 1. Model PIPs, the null PIP and credible sets are unchanged.
+- Two models with the same Ensembl ID, tissue and method (for example, two genes that mygene mapped to the same ID) are kept apart. Previously, models were grouped by Ensembl ID, tissue, method and panel, so the weights of such models were combined into one, which could stop the region with `index N is out of bounds`.
+- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, the output had a PIP for each model but none for the gene as a whole. Without `--tissue`, a gene with models in three tissues got three rows with three separate PIPs. With `--tissue`, only one model per gene was kept. Model PIPs, the null PIP and credible sets are unchanged.
 - A region that fails is logged and skipped, and failed regions are listed at the end. Previously, the first failure ended the rest of the chromosome.
 - With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`. Previously, models were also matched on their model number, which each database assigns separately, so a gene matched only if it happened to have the same number in every database.
 
 **Importing weights**
 - `focus import --no-query` takes each model's Ensembl ID, gene name and (optionally) gene type from `ENSG`, `GENE` and `TYPE` columns in the FUSION `.pos` file, and needs no network access. Previously, every gene was looked up online with mygene, where aliases could give two genes the same Ensembl ID (SRA1, for example, was matched to CYFIP1's ID) and results depended on the current state of the mygene database.
+
+  A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs):
+
+  ``` text
+  PANEL    WGT                             ID     CHR  P0        P1        N    ENSG             GENE   TYPE
+  TissueA  TissueA/TissueA.GENE1.wgt.RDat  GENE1  3    45100000  45120000  250  ENSG00000000001  GENE1  protein_coding
+  TissueA  TissueA/TissueA.GENE2.wgt.RDat  GENE2  3    45300000  45340000  250  ENSG00000000002  GENE2  lncRNA
+  TissueA  TissueA/TissueA.OLD3.wgt.RDat   OLD3   3    45600000  45610000  250  ENSG00000000003  GENE3  protein_coding
+  ```
+
+  - `WGT`, `ID`, `CHR`, `P0` and `P1` are the usual FUSION columns; `PANEL` and `N` are not used. `WGT` paths are relative to the folder that holds the `.pos` file.
+  - `ENSG` is required, and each Ensembl ID may appear only once per file.
+  - `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is empty, the Ensembl ID is used.
+  - `TYPE` is optional (for example `protein_coding`).
+
+  ``` bash
+  focus import TissueA.pos fusion --no-query --tissue TissueA --name MyPanel --output my_weights
+  ```
+
 - When only the top1 model is usable, the import now stores that model's cross-validation p-value. Previously, it stored the p-value of a different model type, the last one checked.
-
-A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs):
-
-``` text
-PANEL    WGT                             ID     CHR  P0        P1        N    ENSG             GENE   TYPE
-TissueA  TissueA/TissueA.GENE1.wgt.RDat  GENE1  3    45100000  45120000  250  ENSG00000000001  GENE1  protein_coding
-TissueA  TissueA/TissueA.GENE2.wgt.RDat  GENE2  3    45300000  45340000  250  ENSG00000000002  GENE2  lncRNA
-TissueA  TissueA/TissueA.OLD3.wgt.RDat   OLD3   3    45600000  45610000  250  ENSG00000000003  GENE3  protein_coding
-```
-
-- `WGT`, `ID`, `CHR`, `P0` and `P1` are the usual FUSION columns; `PANEL` and `N` are not used. `WGT` paths are relative to the folder that holds the `.pos` file.
-- `ENSG` is required, and each Ensembl ID may appear only once per file.
-- `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is empty, the Ensembl ID is used.
-- `TYPE` is optional (for example `protein_coding`).
-
-``` bash
-focus import TissueA.pos fusion --no-query --tissue TissueA --name MyPanel --output my_weights
-```
 
 **Plots**
 - The y-axis shows -log10(p). Previously, it showed the natural log labelled as -log10(p), which overstated significance about 2.3-fold.
-- One 300 dpi PNG per region, with a numbered tile under each model for its tissue and a "PIP by tissue" panel alongside, with gene PIPs underneath. Previously, plots were PDFs stitched together from separate images, and a gene with models in several tissues appeared several times with nothing to show which tissue each was.
+- One 300 dpi PNG per region, with a numbered tile under each model for its tissue and a "PIP by tissue" panel alongside, with gene PIPs underneath. Previously, the scatter plot, the correlation heatmap and its colour bar were drawn as three separate figures, turned into pixel images, stacked, and saved as a picture inside a PDF. The x-axis showed only gene names, so a gene with models in several tissues appeared several times with no tissue shown.
 - `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results. It is new, to make a tissue of interest easy to spot among many.
-- Text in Arial when available. opencv and seaborn are no longer needed. Previously, the plots used matplotlib's default font, and opencv and seaborn were needed only to draw and stitch them.
+- Text in Arial when available. opencv and seaborn are no longer needed. Previously, the plots used matplotlib's default font, seaborn drew the heatmap, and opencv rotated it into a triangle and padded the colour bar.
 
 Example plot, made from mock data with `--plot-highlight skin`:
 
