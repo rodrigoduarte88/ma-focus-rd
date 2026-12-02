@@ -799,6 +799,9 @@ def run_twas(args):
                 log.warning(f"--plot-highlight {args.plot_highlight} matches no tissue in the database "
                             f"({', '.join(map(str, db_tissues))}); plots will have no highlight.")
 
+        # genome build for the plot titles, from the built-in regions (37:... or 38:...); unknown for a BED file
+        genome_build = {"37": "hg19", "38": "hg38"}.get(str(args.locations).split(":")[0]) if ":" in str(args.locations) else None
+
         with open("{}.focus.tsv".format(args.output), "w") as output:
             log.info(f"Preparing user-defined locations at {args.locations}.")
 
@@ -926,7 +929,7 @@ def run_twas(args):
                                               max_genes=args.max_genes, ridge=args.ridge_term, prior_prob=prior_prob,
                                               credible_level=args.credible_level, plot=args.plot, min_r2pred=args.min_r2pred,
                                               max_impute=args.max_impute, tissue_pr_gene = tissue_pr_gene, trait = args.trait,
-                                              plot_highlight=args.plot_highlight)
+                                              plot_highlight=args.plot_highlight, genome_build=genome_build)
 
                     # fine-map can break and return early if there are issues so check for non-None result
                     if result is not None:
@@ -939,7 +942,7 @@ def run_twas(args):
                             for i in range(n_pop):
                                 for j, plot in enumerate(plots[i]):
                                     fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.png"
-                                    plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", facecolor="white")
+                                    plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
                 except Exception as err:
                     # one failing region is logged and skipped; the rest of the chromosome still runs
                     failed.append(block)

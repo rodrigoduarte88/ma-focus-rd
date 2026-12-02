@@ -617,7 +617,7 @@ def calculate_pips(meta_data, wmat, ldmat, max_genes, prior_prob, intercept):
 
 
 
-def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=False, max_genes=3, ridge=0.1, prior_prob=1e-3, credible_level=0.9, plot=False, max_impute=0.5, min_r2pred=0.7, tissue_pr_gene = False, trait = "trait", plot_highlight=None):
+def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=False, max_genes=3, ridge=0.1, prior_prob=1e-3, credible_level=0.9, plot=False, max_impute=0.5, min_r2pred=0.7, tissue_pr_gene = False, trait = "trait", plot_highlight=None, genome_build=None):
     """
     Perform a TWAS and fine-map the results.
 
@@ -636,6 +636,7 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
     :param max_impute: maximum fraction of SNPs allowed to be missing per gene, and will be imputed using LD (default = 0.5)
     :param tissue_pr_gene: boolean variable to indicate whether genes are prioritized by tissues.
     :param plot_highlight: str or None tissue to highlight in the plots (case-insensitive substring); plotting only
+    :param genome_build: str or None genome build of the regions (e.g. 'hg19'), shown in the plot titles
 
     :return: pandas.DataFrame containing the TWAS statistics and fine-mapping results if plot=False.
         (pandas.DataFrame, list of plot-objects) if plot=True
@@ -751,7 +752,7 @@ def fine_map(gwas, wcollection, ref_geno, block, intercept=False, heterogeneity=
             db0 = pf.get_session(idx=0)
             panels = pd.read_sql(db0.query(pf.RefPanel).statement, con=db0.connection())
             tissue_order = panels.sort_values("id")["tissue"].drop_duplicates().tolist()
-            plot_arr = pf.focus_plot(wcor, df, tissue_order=tissue_order, highlight=plot_highlight)
+            plot_arr = pf.focus_plot(wcor, df, tissue_order=tissue_order, highlight=plot_highlight, build=genome_build)
         except Exception as err:
             # a plotting problem costs the plot, not the region's results
             log.warning(f"Could not create the FOCUS plot at region {block}: {err}")

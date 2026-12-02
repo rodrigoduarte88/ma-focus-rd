@@ -288,7 +288,8 @@ def heatmap(ax, cax, wcor):
             values.append(wcor[i, j])
 
     norm = mpl.colors.Normalize(vmin=-1, vmax=1)
-    collection = PatchCollection(cells, cmap="RdBu_r", norm=norm, edgecolor="none", linewidth=0)
+    # edges in the cell colour close the hairline gaps that show through on a transparent background
+    collection = PatchCollection(cells, cmap="RdBu_r", norm=norm, edgecolor="face", linewidth=0.3)
     collection.set_array(np.array(values))
     # very large regions: draw the triangle as an image to keep the plot quick to render
     collection.set_rasterized(n_genes > 150)
@@ -307,7 +308,7 @@ def heatmap(ax, cax, wcor):
     return
 
 
-def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
+def focus_plot(wcor, twas_df, tissue_order=None, highlight=None, build=None):
     """
     Plot TWAS results and fine-mapping for one region: on the left every model (dots), its tissue (numbered tiles)
     and the correlation of predicted expression (triangle); on the right the PIPs by tissue and gene.
@@ -316,6 +317,7 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
     :param twas_df: pandas.DataFrame containing at least zscores, PIPs, tissues and gene-names
     :param tissue_order: list of tissues in database order, which sets each tissue's number (default: alphabetical)
     :param highlight: str or None; tissues whose name contains it (case-insensitive) get orange tiles
+    :param build: str or None genome build of the region coordinates (e.g. 'hg19'), shown in the title
 
     :return: list (one per population) of lists holding the matplotlib.figure.Figure
     """
@@ -387,7 +389,8 @@ def focus_plot(wcor, twas_df, tissue_order=None, highlight=None):
         fig.legend(handles=_pip_handles(), title="PIP", loc="center left",
                    bbox_to_anchor=((x_grid + grid_w + right_gap) / fig_w, (y_scatter + scatter_h / 2) / fig_h),
                    frameon=False, borderaxespad=0, labelspacing=0.9, fontsize=_fs(10), title_fontsize=_fs(10))
-        fig.suptitle(f"Genomic Region: {block}", fontsize=_fs(14), y=1 - 0.3 / fig_h)
+        title = f"Genomic region: {block}" + (f" ({build})" if build else "")
+        fig.suptitle(title, fontsize=_fs(14), y=1 - 0.3 / fig_h)
 
         plt.close(fig)
         all_plot[i] = [fig]
