@@ -12,6 +12,7 @@ FOCUS and MA-FOCUS were developed by the [Mancuso Lab](https://www.mancusolab.co
   | [**Citation**](#citation)
   | [**What this fork changes**](#what-this-fork-changes)
   | [**Installing this fork**](#installing-this-fork)
+  | [**Versions**](#versions)
   | [**Licence**](#licence)
 
 ## Acknowledgements
@@ -34,7 +35,7 @@ and the original software: https://github.com/mancusolab/ma-focus
 
 ## What this fork changes
 
-Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit `f3a38fd`. It still reports version 0.803. Every change is listed in the [comparison with the original code](https://github.com/rodrigoduarte88/ma-focus-rd/compare/master...hair-follicle).
+Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit `f3a38fd` (version 0.803). This fork's version is 0.803+rd1; see [Versions](#versions). Every change is listed in the [comparison with the original code](https://github.com/rodrigoduarte88/ma-focus-rd/compare/master...hair-follicle).
 
 **Fine-mapping**
 - Two models with the same Ensembl ID, tissue and method (for example, two genes that mygene mapped to the same ID) are kept apart. Previously, models were grouped by Ensembl ID, tissue, method and panel, so the weights of such models were combined into one, which could stop the region with `index N is out of bounds`.
@@ -57,7 +58,7 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
   - `WGT`, `ID`, `CHR`, `P0` and `P1` are the usual FUSION columns; `PANEL` and `N` are not used. `WGT` paths are relative to the folder that holds the `.pos` file.
   - `ENSG` is required, and each Ensembl ID may appear only once per file.
   - `GENE` is the name used in the output and plots, in place of `ID`. In the third row, an outdated symbol in `ID` (`OLD3`) is reported as `GENE3`. If `GENE` is `NA`, the Ensembl ID is used.
-  - Write `NA` rather than leaving a field empty. Runs of spaces or tabs count as one separator, so an empty field would shift the columns after it.
+  - Write `NA` rather than leaving a field empty. Runs of spaces or tabs count as one separator, so an empty field would shift the columns after it; the import stops and names the line instead.
   - `TYPE` is optional (for example `protein_coding`).
 
   ``` bash
@@ -68,7 +69,7 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
 **Plots**
 - The y-axis shows -log10(p). Previously, it showed the natural log labelled as -log10(p), which overstated significance about 2.3-fold.
-- One 300 dpi PNG per region with a transparent background, a numbered tile under each model for its tissue, and a "PIP by tissue" panel alongside, with gene PIPs underneath. The title gives the genome build (GRCh37 or GRCh38) when the regions come from `--locations 37:...` or `38:...`. Previously, the scatter plot, the correlation heatmap and its colour bar were drawn as three separate figures, turned into pixel images, stacked, and saved as a picture inside a PDF. The x-axis showed only gene names, so a gene with models in several tissues appeared several times with no tissue shown.
+- One 300 dpi PNG per region with a transparent background, a numbered tile under each model for its tissue, and a "PIP by tissue" panel alongside, with gene PIPs underneath. The title gives the genome build (GRCh37 or GRCh38) when the regions come from `--locations 37:...` or `38:...`. If two panels in a database share a tissue name, the panel name (`--name`) is added to tell them apart. Previously, the scatter plot, the correlation heatmap and its colour bar were drawn as three separate figures, turned into pixel images, stacked, and saved as a picture inside a PDF. The x-axis showed only gene names, so a gene with models in several tissues appeared several times with no tissue shown.
 - `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results. It is new, to make a tissue of interest easy to spot among many.
 - Text in Arial when available. opencv and seaborn are no longer needed. Previously, the plots used matplotlib's default font, seaborn drew the heatmap, and opencv rotated it into a triangle and padded the colour bar.
 
@@ -97,8 +98,15 @@ focus finemap --help                    # the options should include --plot-high
 - The environment pins pandas 1.3.5 and SQLAlchemy 1.3.24, because the database code does not work with SQLAlchemy 2. `--no-deps` stops pip from upgrading them.
 - R and rpy2 are needed only to import FUSION weights (`focus import`). mygene is needed only when importing without `--no-query`.
 - To update later: run `git pull` in the `ma-focus-rd` folder, then `pip install --no-deps --force-reinstall .` with the environment active.
+- To install a fixed version, clone its tag instead of the branch, for example `git clone -b v0.803+rd1 ...`. The header of every run's screen output and `.log` file shows the version (`FOCUS v0.803+rd1`), as does `python -c "import pyfocus; print(pyfocus.VERSION)"`.
 
 To use the original software instead, follow the installation instructions in the [original repository](https://github.com/mancusolab/ma-focus).
+
+## Versions
+
+| Version | Changes |
+|---------|---------|
+| 0.803+rd1 | First release of this fork: everything under [What this fork changes](#what-this-fork-changes). |
 
 ## Licence
 
