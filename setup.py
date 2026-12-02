@@ -19,8 +19,8 @@ st.setup(
         # this is the minimum to perform fine-mapping given a prebuilt db.
         # functions that require addtl modules will warn/raise error
         # this is to minimize dependencies for the most-used scenario
-        "sqlalchemy",
-        "matplotlib>=3.1.0",
+        "sqlalchemy<2",  # the database code uses the SQLAlchemy 1.x API
+        "matplotlib>=3.2",  # font_manager.fontManager.addfont
         "numpy",
         "scipy",
         "pandas>=0.23.0",

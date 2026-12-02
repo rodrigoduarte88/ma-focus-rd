@@ -942,7 +942,11 @@ def run_twas(args):
                             for i in range(n_pop):
                                 for j, plot in enumerate(plots[i]):
                                     fig_name = f"{args.output}.chr{chrom}.{int(start)}.{int(stop)}.pop{i+1}.png"
-                                    plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
+                                    try:
+                                        plot.savefig(fig_name, format="png", dpi=300, bbox_inches="tight", transparent=True)
+                                    except Exception as err:
+                                        # the results are already written; only this plot is lost
+                                        log.warning(f"Could not save the plot {fig_name}: {err}")
                 except Exception as err:
                     # one failing region is logged and skipped; the rest of the chromosome still runs
                     failed.append(block)

@@ -126,7 +126,11 @@ def create_output(meta_data, attr, null_res, region, join_col=("ens_gene_id", "t
     for i in range(n_pop):
         df_tmp = pd.merge(meta_data[i], attr[i], left_on="model_id", right_index=True)
         if i != 0:
-            df_tmp = df_tmp[pick_col]
+            tissue_i = df_tmp["tissue"].values
+            df_tmp = df_tmp[pick_col].copy()
+            if "tissue" not in join_col:
+                # with --tissue each population picks its own model, possibly from another tissue; keep which one
+                df_tmp[f"tissue_pop{i+1}"] = tissue_i
         df_tmp = df_tmp.rename(columns = {"cv.R2": f"cv.R2_pop{i+1}",
                                           "cv.R2.pval": f"cv.R2.pval_pop{i+1}",
                                           "inference": f"inference_pop{i+1}",

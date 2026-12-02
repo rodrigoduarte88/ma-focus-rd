@@ -95,7 +95,7 @@ class ExprRef(object):
     @classmethod
     def from_plink(cls, path):
         with warnings.catch_warnings():
-            warnings.filterwarnings('ignore', 'FutureWarning')
+            warnings.filterwarnings('ignore', category=FutureWarning)
             bim, fam, bed = read_plink(path, verbose=False)
             bim.chrom = bim.chrom.astype(str)
 
