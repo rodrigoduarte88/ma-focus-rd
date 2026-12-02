@@ -99,6 +99,7 @@ focus finemap --help                    # the options should include --plot-high
 
 - The environment pins pandas 1.3.5 and SQLAlchemy 1.3.24, because the database code does not work with SQLAlchemy 2. `--no-deps` stops pip from upgrading them.
 - R and rpy2 are needed only to import FUSION weights (`focus import`). mygene is needed only when importing without `--no-query`.
+- mscorefonts provides Arial, which Linux does not have; without it the plots use Liberation Sans or DejaVu Sans, and the log says so. To add it to an existing environment: `mamba install -c conda-forge mscorefonts`.
 - To update later: run `git pull` in the `ma-focus-rd` folder, then `pip install --no-deps --force-reinstall .` with the environment active.
 - To install a fixed version, clone its tag instead of the branch, for example `git clone -b v0.803+rd1 ...`. The header of every run's screen output and `.log` file shows the version (`FOCUS v0.803+rd1`), as does `python -c "import pyfocus; print(pyfocus.VERSION)"`.
 

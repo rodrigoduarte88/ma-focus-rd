@@ -10,6 +10,7 @@ dependencies:
   - sqlalchemy=1.3.24   # FOCUS's database code does not work with SQLAlchemy 2
   - scipy
   - matplotlib
+  - mscorefonts         # Arial for the plots (Linux has no Arial; fonts go into the env's fonts/ folder)
   - pandas-plink        # reads the LD reference (plink files)
   - r-base              # R, used by rpy2 to read the FUSION .RDat weights
   - rpy2
