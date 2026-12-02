@@ -35,7 +35,7 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
 **Fine-mapping**
 - One database can hold several tissues: each model (one gene in one tissue) stays separate. Previously, two models of the same gene could be pooled, or stop the region with `index N is out of bounds`.
-- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, only model PIPs were reported, so a gene with models in several tissues had its evidence split between them. Model PIPs, the null PIP and credible sets are unchanged.
+- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, a gene with models in several tissues got only one PIP per tissue. Those models share the same signal, so each PIP is lower than the probability that the gene itself is causal, and adding them up can give more than 1. Model PIPs, the null PIP and credible sets are unchanged.
 - A region that fails is logged and skipped, and failed regions are listed at the end. Previously, the first failure ended the rest of the chromosome.
 - With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`. Previously, models were also matched on their model number, which each database assigns separately, so a gene matched only if it happened to have the same number in every database.
 
