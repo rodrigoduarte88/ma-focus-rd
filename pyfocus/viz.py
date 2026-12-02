@@ -165,13 +165,14 @@ def _tile(ax, xc, yc, w, h, number, color, aspect):
             color=_ink(color), clip_on=False)
 
 
-def make_scatter(ax, twas_df, idx=0):
+def make_scatter(ax, twas_df, idx=0, names=None):
     """
     Plot TWAS -log10(p) for each model, with dot size and colour by PIP (the PIP legend is drawn by focus_plot).
 
     :param ax: matplotlib Axes to draw on
     :param twas_df: pandas.DataFrame containing at least p-values and PIPs, in plotting order
     :param idx: int indicator for the number of population (first plot is 0)
+    :param names: list of gene names to label the x-axis with, or None to leave it unlabelled
 
     :return: None
     """
@@ -184,9 +185,12 @@ def make_scatter(ax, twas_df, idx=0):
     ax.scatter(x=x_values, y=y_values, s=[s for s, _ in styles], c=[c for _, c in styles],
                edgecolors="black", linewidths=0.6, zorder=3)
 
-    # gene names go under the tissue strip, not here
+    # gene names go under the tissue strip, or here when there is no strip (one panel in the database)
     ax.set_xticks(x_values)
-    ax.set_xticklabels([])
+    if names is None:
+        ax.set_xticklabels([])
+    else:
+        ax.set_xticklabels([str(g) for g in names], rotation="vertical", fontsize=_fs(10))
     ax.set_xlim(-0.5, n_rows - 0.5)
     ymax = np.nanmax(y_values) if np.any(np.isfinite(y_values)) else 1.0
     ax.set_ylim(0, ymax * 1.12 + 0.1)
@@ -347,7 +351,8 @@ def heatmap(ax, cax, wcor):
 def focus_plot(wcor, twas_df, tissue_order=None, highlight=None, build=None):
     """
     Plot TWAS results and fine-mapping for one region: on the left every model (dots), its tissue (numbered tiles)
-    and the correlation of predicted expression (triangle); on the right the PIPs by tissue and gene.
+    and the correlation of predicted expression (triangle); on the right the PIPs by tissue and gene. With a single
+    panel in the database, the tiles and the right-hand panel are left out.
 
     :param wcor: list (one per population) of numpy.ndarray correlation matrices of predicted expression
     :param twas_df: pandas.DataFrame containing at least zscores, PIPs, tissues and gene-names
@@ -395,20 +400,24 @@ def _build_plots(wcor, twas_df, tissue_order, highlight, build):
     rows = order if len(order) <= MAX_TISSUE_ROWS else [name for name in order if name in panels_here]
     match = str(highlight).lower() if highlight else None
     color = {panel_of[p]: TILE_HIGHLIGHT if match and match in p[0].lower() else TILE_OTHER for p in db_pairs}
+    # one panel in the database (single-tissue analysis): no tiles and no PIP-by-tissue panel, which would add nothing
+    multi = len(order) > 1
 
     # layout in inches: left, the models (one column each, so names never overlap) over the triangle; right, the
     # PIP-by-tissue panel level with the scatter; the shared PIP legend on the far right
     left, mid, right_gap, legend_w = 1.1, 0.6, 0.35, 1.9
-    bottom, gap, strip_h = 0.3, 0.15, 0.3
+    bottom, gap = 0.3, 0.15
+    strip_h = 0.3 if multi else 0.0
     top = 1.15 if n_twasz > 1 else 0.9  # room for the population title only when there is more than one population
     # panels grow with the number of models/genes; the minimums keep regions with one or two genes narrow
     plot_w = max(1.6, 0.19 * TEXT_SCALE * n_models)
-    grid_w = max(0.9, 0.30 * TEXT_SCALE * n_genes)
+    grid_w = max(0.9, 0.30 * TEXT_SCALE * n_genes) if multi else 0.0
     scatter_h = max(3.2, 0.3 * (len(rows) + 1.6))
     # tissue names, measured in the plot font, plus room for the tiles
-    key_w = max([_text_width(_tissue_label(t), _fs(10)) for t in rows] + [_text_width("Gene (any tissue)", _fs(10), "bold")]) + 0.65
-    longest_name = max(len(str(g)) for g in twas_df["mol_name"].values)
-    label_h = 0.085 * TEXT_SCALE * longest_name + 0.3
+    key_w = (max([_text_width(_tissue_label(t), _fs(10)) for t in rows] +
+                 [_text_width("Gene (any tissue)", _fs(10), "bold")]) + 0.65) if multi else 0.0
+    # room for the vertical gene names: the longest name, measured in the plot font
+    label_h = max(_text_width(g, _fs(10)) for g in twas_df["mol_name"].astype(str).values) + 0.3
     tri_h = min(plot_w / 2, 5.0)  # triangle as deep as half its width (square cells), up to 5 inches
     heat_h = max(tri_h, 1.8) if n_models > 1 else 0.0  # at least 1.8 inches so the colour bar stays readable
     fig_w = left + plot_w + mid + key_w + grid_w + right_gap + legend_w
@@ -430,18 +439,20 @@ def _build_plots(wcor, twas_df, tissue_order, highlight, build):
             return fig.add_axes([x / fig_w, y / fig_h, w / fig_w, h / fig_h])
 
         ax_scatter = axes(left, y_scatter, plot_w, scatter_h)
-        make_scatter(ax_scatter, twas_df, idx=i)
+        make_scatter(ax_scatter, twas_df, idx=i, names=None if multi else twas_df["mol_name"].values)
         if n_twasz > 1:
             ax_scatter.set_title(f"{pf.num_convert(i+1)} Population", fontsize=_fs(13), pad=12)
-        tissue_strip(axes(left, y_strip, plot_w, strip_h), twas_df, number, color, plot_w, strip_h)
+        if multi:
+            tissue_strip(axes(left, y_strip, plot_w, strip_h), twas_df, number, color, plot_w, strip_h)
 
         if n_models > 1:
             ax_heat = axes(left, bottom + heat_h - tri_h, plot_w, tri_h)
             cax = axes(left + plot_w + 0.35, bottom + 0.15 * heat_h, 0.18, 0.7 * heat_h)
             heatmap(ax_heat, cax, wcor[i])
 
-        tissue_grid(axes(x_grid, y_scatter, grid_w, scatter_h), axes(x_key, y_scatter, key_w, scatter_h),
-                    axes(x_grid, y_strip, grid_w, strip_h), twas_df, i, rows, number, color, key_w, scatter_h)
+        if multi:
+            tissue_grid(axes(x_grid, y_scatter, grid_w, scatter_h), axes(x_key, y_scatter, key_w, scatter_h),
+                        axes(x_grid, y_strip, grid_w, strip_h), twas_df, i, rows, number, color, key_w, scatter_h)
 
         fig.legend(handles=_pip_handles(), title="PIP", loc="center left",
                    bbox_to_anchor=((x_grid + grid_w + right_gap) / fig_w, (y_scatter + scatter_h / 2) / fig_h),
