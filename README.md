@@ -35,13 +35,13 @@ Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit
 
 **Fine-mapping**
 - One database can hold several tissues: each model (one gene in one tissue) stays separate. Previously, two models of the same gene could be pooled, or stop the region with `index N is out of bounds`.
-- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Model PIPs, the null PIP and credible sets are unchanged.
+- New output column `gene_pip_pop1` (and `gene_pip_me` with several ancestries): the probability that at least one of a gene's models is causal, computed over the same configurations as the model PIPs. Previously, only model PIPs were reported, so a gene with models in several tissues had its evidence split between them. Model PIPs, the null PIP and credible sets are unchanged.
 - A region that fails is logged and skipped, and failed regions are listed at the end. Previously, the first failure ended the rest of the chromosome.
-- With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`.
+- With several ancestries, models are matched across databases by gene ID, tissue and reference panel name, so import each database with the same `--name` and `--tissue`. Previously, models were also matched on their model number, which each database assigns separately, so a gene matched only if it happened to have the same number in every database.
 
 **Importing weights**
-- `focus import --no-query` takes each model's Ensembl ID, gene name and (optionally) gene type from `ENSG`, `GENE` and `TYPE` columns in the FUSION `.pos` file, instead of looking genes up with mygene, where aliases can give two genes the same Ensembl ID. It needs no network access.
-- When only the top1 model is usable, the import now stores that model's cross-validation p-value.
+- `focus import --no-query` takes each model's Ensembl ID, gene name and (optionally) gene type from `ENSG`, `GENE` and `TYPE` columns in the FUSION `.pos` file, and needs no network access. Previously, every gene was looked up online with mygene, where aliases could give two genes the same Ensembl ID (SRA1, for example, was matched to CYFIP1's ID) and results depended on the current state of the mygene database.
+- When only the top1 model is usable, the import now stores that model's cross-validation p-value. Previously, it stored the p-value of a different model type, the last one checked.
 
 A `.pos` file for `--no-query` (mock values; columns separated by spaces or tabs):
 
@@ -62,10 +62,10 @@ focus import TissueA.pos fusion --no-query --tissue TissueA --name MyPanel --out
 ```
 
 **Plots**
-- The y-axis shows -log10(p). It previously showed the natural log labelled as -log10(p).
-- One 300 dpi PNG per region (previously PDF). Each model has a numbered tile for its tissue, and a "PIP by tissue" panel alongside shows gene PIPs underneath.
-- `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results.
-- Text in Arial when available. opencv and seaborn are no longer needed.
+- The y-axis shows -log10(p). Previously, it showed the natural log labelled as -log10(p), which overstated significance about 2.3-fold.
+- One 300 dpi PNG per region, with a numbered tile under each model for its tissue and a "PIP by tissue" panel alongside, with gene PIPs underneath. Previously, plots were PDFs stitched together from separate images, and a gene with models in several tissues appeared several times with nothing to show which tissue each was.
+- `focus finemap --plot-highlight TISSUE` colours one tissue in the plots. It changes the plots only, not the results. It is new, to make a tissue of interest easy to spot among many.
+- Text in Arial when available. opencv and seaborn are no longer needed. Previously, the plots used matplotlib's default font, and opencv and seaborn were needed only to draw and stitch them.
 
 Example plot, made from mock data with `--plot-highlight skin`:
 
@@ -74,7 +74,7 @@ Example plot, made from mock data with `--plot-highlight skin`:
 On the left, each model in the region is drawn with its TWAS -log10(p), its PIP (dot size and colour) and a numbered tile for its tissue. Underneath is the correlation of predicted expression between models. On the right, the same PIPs are arranged by tissue, with each gene's PIP across all its tissues at the bottom. GENE3's PIP is split between its skin (0.68) and whole-blood (0.31) models, while its gene PIP is about 1.
 
 **Compatibility**
-- Works with numpy 1.24 and later.
+- Works with numpy 1.24 and later. Previously, it failed on numpy 1.24+, which removed `np.bool`, `np.float` and `np.warnings`.
 
 ## Installing this fork
 
