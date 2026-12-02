@@ -35,7 +35,7 @@ and the original software: https://github.com/mancusolab/ma-focus
 
 ## What this fork changes
 
-Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit `f3a38fd` (version 0.803). This fork's version is 0.803+rd2; see [Versions](#versions). Every change is listed in the [comparison with the original code](https://github.com/rodrigoduarte88/ma-focus-rd/compare/master...hair-follicle).
+Based on [mancusolab/ma-focus](https://github.com/mancusolab/ma-focus) at commit `f3a38fd` (version 0.803). This fork's version is 0.803+rd1; see [Versions](#versions). Every change is listed in the [comparison with the original code](https://github.com/rodrigoduarte88/ma-focus-rd/compare/master...hair-follicle).
 
 **Fine-mapping**
 - Two models with the same Ensembl ID, tissue and method (for example, two genes that mygene mapped to the same ID) are kept apart. Previously, models were grouped by Ensembl ID, tissue, method and panel, so the weights of such models were combined into one, which could stop the region with `index N is out of bounds`.
@@ -102,7 +102,7 @@ focus finemap --help                    # the options should include --plot-high
 - R and rpy2 are needed only to import FUSION weights (`focus import`). mygene is needed only when importing without `--no-query`.
 - mscorefonts provides Arial, which Linux does not have; without it the plots use Liberation Sans or DejaVu Sans, and the log says so. To add it to an existing environment: `mamba install -c conda-forge mscorefonts`.
 - To update later: run `git pull` in the `ma-focus-rd` folder, then `pip install --no-deps --force-reinstall .` with the environment active.
-- To install a fixed version, clone its tag instead of the branch, for example `git clone -b v0.803+rd2 ...`. The header of every run's screen output and `.log` file shows the version (`FOCUS v0.803+rd2`), as does `python -c "import pyfocus; print(pyfocus.VERSION)"`.
+- To install a fixed version, clone its tag instead of the branch, for example `git clone -b v0.803+rd1 ...`. The header of every run's screen output and `.log` file shows the version (`FOCUS v0.803+rd1`), as does `python -c "import pyfocus; print(pyfocus.VERSION)"`.
 
 To use the original software instead, follow the installation instructions in the [original repository](https://github.com/mancusolab/ma-focus).
 
@@ -111,7 +111,6 @@ To use the original software instead, follow the installation instructions in th
 | Version | Changes |
 |---------|---------|
 | 0.803+rd1 | First release of this fork: everything under [What this fork changes](#what-this-fork-changes). |
-| 0.803+rd2 | `focus import` prints one line per model added; `environment.yml` adds mscorefonts (Arial for the plots on Linux). |
 
 ## Licence
 
